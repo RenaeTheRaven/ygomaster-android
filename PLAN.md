@@ -36,3 +36,22 @@ created for Android ... different hooks and a different hooking library").
 - arm64 il2cpp method set may differ slightly from PC (ReflectionValidator helps find gaps).
 - Mono-in-process on Android with an il2cpp Unity game is the riskiest piece; fallback is
   rewriting the hooks natively (C++) against il2cpp, reusing the C# as the spec.
+
+## Feasibility findings (2026-12-08, Master Duel 2.9.0 / versionCode 94 on the Thor)
+- APKs pulled to apk-2.9.0/ (git-ignored, never commit): base + split_config.arm64_v8a + split_UnityDataAssetPack.
+- Upstream YgoMaster v1.80+ supports game client 2.9.0 (SupportedGameVersion) -> versions match. Latest v1.81.
+- global-metadata.dat is UNENCRYPTED (magic af1bb1fa, v39). libil2cpp.so exports 241 il2cpp_* APIs;
+  only 5 of the client's 231 il2cpp_* names are missing on Android and none are called (unused externs).
+- libduel.so exists (like duel.dll on PC) with 205 DLL_* exports; all 134 duel functions the client
+  references are present. DuelDll.cs LoadLibrary path -> libduel.so (already loaded in process).
+- No separate anti-tamper .so seen (Firebase, swappy, unity, il2cpp, duel, main, c++_shared).
+- No hardcoded x64 offsets in the client; UnityPlayerPdb only used by a debug console command.
+- Windows-only: GameLauncher.cs (process creation/injection -> replaced by Zygisk, drop),
+  console APIs (-> logcat), file dialogs (YDK import/export, replays -> fixed /sdcard folders),
+  clipboard (YDKe -> Android clipboard via JNI), MessageBox (-> log/toast), Bitmap.FromStream in
+  AssetHelper (custom images -> Unity ImageConversion.LoadImage).
+- Game data on device is only 17 MB: the full in-game download (after tutorial) is still needed.
+
+## Toolchain
+- NDK 27.2 at ~/Android/Sdk/ndk. No .NET on the PC yet: needs a .NET SDK (for retargeting the
+  client) + the Mono android-arm64 runtime pack (libmonosgen-2.0.so + BCL) to embed in the loader.
