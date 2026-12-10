@@ -119,11 +119,23 @@ created for Android ... different hooks and a different hooking library").
   (March 07 2002, 0/126) with custom art. No crashes. Custom home background not applied (BG not
   ready at init; cosmetic). Not yet played: a campaign duel.
 
+## Milestone 4 (2026-12-10): gameplay verified on the Thor
+- Shop: bought 1 x "01-Core: Legend of Blue Eyes" (Shop.purchase), TCG pack art in the opening
+  animation, 8 LOB cards; save (Data/Players/Local/Player.json) has the cards, gems 2000->1900.
+- Duel (libduel): Solo > Tutorial > Practice (loaner deck; TCG SoloRemoveDuelTutorials makes it a
+  normal duel). Normal Summon, Battle phase, attack (LP 2000->1700), surrender -> DEFEAT screen,
+  Duel.end, Duel Results (+200 gems per TCG rewards), Return to menu. Chapter marked cleared and the
+  next node unlocked. No crashes the whole session.
+- Deck editor: opens, TCG progressive card list (LOB cards), card detail shows owned counts.
+- TCG campaign duels need a 40-card deck of your own: buy LOB packs (or clear Tutorial/Training
+  gates for gems) and build one. That is the fork's intended start.
+- Known gap: Duel Starter "Load deck from File/Folder" uses WinForms dialogs (shim returns Cancel).
+
 ## Next
-1. Play a TCG campaign duel (libduel CPU duel) and open a pack; check unlock progression.
+1. Android picker for Duel Starter File/Folder decks (list Data/Decks/*.json|*.ydk in an in-game
+   action sheet instead of OpenFileDialog), also YDKe clipboard via Android ClipboardManager.
 2. Custom home background: retry CustomBackground.Init once BGManager exists.
 3. Android equivalents for the 4 failing PC types if anything depends on them (billing UI, storage IO).
-4. Clipboard (YDKe) via Android ClipboardManager; deck/replay folders under YgoMaster/Data.
 
 ## Old next list
 1. Port YgoMasterClient to net10.0 (Android define): drop GameLauncher, shim kernel32/user32
