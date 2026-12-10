@@ -1,4 +1,4 @@
-apk-*/
+apk-*
 out/
 native/build/
 managed/out/
@@ -7,7 +7,7 @@ managed/*/obj/
 test/monohost/out/
 test/monohost/*/bin/
 test/monohost/*/obj/
-third_party/mono-android-arm64-*/
-third_party/shadowhook-*/
-third_party/YgoMaster-TCG/
+third_party/mono-android-arm64-*
+third_party/shadowhook-*
+third_party/YgoMaster-TCG
 __pycache__/

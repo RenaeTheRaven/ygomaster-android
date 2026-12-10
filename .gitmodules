@@ -1,3 +1,5 @@
 [submodule "upstream/YgoMaster"]
 	path = upstream/YgoMaster
 	url = https://github.com/pixeltris/YgoMaster.git
+	# its working tree carries patches/ applied by tools/apply-patches.sh
+	ignore = dirty
