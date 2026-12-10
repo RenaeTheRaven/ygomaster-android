@@ -134,6 +134,7 @@ namespace YgoMasterClient
             debug = File.Exists(Path.Combine(Program.DataDir, "pad-debug.flag"));
             step = "nav";
             PadNav.Init(game, debug);
+            PadGlyphs.Init(game, n => GamePadConst(gamePad, n), swap);
             initOk = true;
             Console.WriteLine("[ThorPad] controller support on (" + buttonKeys.Count + " buttons)");
         }

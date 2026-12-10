@@ -18,6 +18,8 @@ cp "$MONO"/lib/net10.0/*.dll "$MONO/native/System.Private.CoreLib.dll" "$M/mono/
 cp "$ROOT/managed/out/YgoMasterAndroid.dll" "$ROOT/managed/out/YgoMasterClient.dll" "$ROOT/managed/out/YgoMaster.dll" "$M/"
 # bottom-screen Duel Companion, loaded into the game by libygomaster.so
 "$ROOT/companion/build.sh" >/dev/null && cp "$ROOT/companion/out/companion.dex" "$M/"
+# Thor button badges (tools/make-pad-glyphs.py)
+rm -rf "$M/PadGlyphs" && cp -r "$ROOT/assets/padglyphs" "$M/PadGlyphs"
 # upstream Data (settings, card lists, solo, shop...). Player saves live in Data/Players: never overwrite on device.
 # + YgoMaster-TCG campaign data (third_party/YgoMaster-TCG, pinned checkout) unless NO_TCG=1
 if [ -z "$NO_TCG" ] && [ -d "$ROOT/third_party/YgoMaster-TCG/YgoMaster/Data" ]; then

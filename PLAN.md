@@ -183,6 +183,15 @@ Controller (managed/YgoMasterClient.Android/Shims/ThorPad.cs, ticked from the Ev
 - Known gaps: no Xbox glyphs; buttons the console UI puts on shortcuts (Play, filters, Receive All,
   Public Deck Search...) are reached by their prompt button, not by focus; offline Gem store fails to
   load products (YgoMaster, not the pad).
+- Button badges (Shims/PadGlyphs.cs): the Thor is labelled Nintendo-style (A right/red, B bottom/yellow,
+  X top/blue, Y left/green), the game draws PlayStation symbols. GamePadIconUtil.GetButtonIconSprite
+  (button_id, variation) is hooked to return our badges (assets/padglyphs/*.png from
+  tools/make-pad-glyphs.py, shipped as YgoMaster/PadGlyphs), sized to the 64x64@100 ppu glyph they
+  replace; kept with HideFlags.DontUnloadUnusedAsset. FUNC_DECISION/CANCEL (1001/1002) badge the
+  configured physical button (pad-swap-ab.flag aware; the game itself always used button001/002).
+  Sprite.rect/pixelsPerUnit and Object.hideFlags are inlined: their _Injected bindings are called.
+  On only when ro.product.model contains "Thor"; Data/pad-glyphs-thor.flag forces on,
+  pad-glyphs-off.flag off. Shoulder/stick badges already match; Start still shows "OPTIONS".
 - Data/pad-debug.flag logs every focus change ("[ThorPad] focus <item>@x,y up/down/right/left=<modes>")
   and PadNav moves ("[PadNav] own right A@x,y -> B@x,y"); R3 dumps all clusters/selectors/items.
 
