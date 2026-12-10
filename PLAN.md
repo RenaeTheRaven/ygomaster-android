@@ -22,7 +22,7 @@ created for Android ... different hooks and a different hooking library").
    (module base via /proc/self/maps, no console/folder picker/window code).
 4. Duel engine: check what the APK ships (libduel.so? or in libil2cpp) and re-map DuelDll.
 5. Server: first run YgoMaster.exe on the PC (mono/dotnet) with ServerUrl=http://<pc-ip>;
-   later bundle it on the Thor (in-process or a small companion app).
+   later bundle it on the Thor (now in-process: companion.dex, see Milestone 6).
 6. Content: YgoMaster-TCG targets YgoMaster 1.60 (June 2025) — rebase its Data onto
    the upstream version matching the Android game build.
 
@@ -186,30 +186,47 @@ Controller (managed/YgoMasterClient.Android/Shims/ThorPad.cs, ticked from the Ev
 - Data/pad-debug.flag logs every focus change ("[ThorPad] focus <item>@x,y up/down/right/left=<modes>")
   and PadNav moves ("[PadNav] own right A@x,y -> B@x,y"); R3 dumps all clusters/selectors/items.
 
-Duel Companion (companion/, plain-Java APK dev.renae.duelcompanion, build: companion/build.sh):
-- Game side (Shims/CardFeed.cs): hooks YgomGame.Card.Content GetDesc / GetDescWithoutPendulum /
-  GetDescWithoutPendulumForCardInfo (every card text panel asks for one) to note the card id; on the
-  next frame looks up name, texts, frame, attribute, type/kind, level/rank/link, ATK/DEF, scale and
-  sends a JSON line to 127.0.0.1:47290. After 15 frames on the same card it loads
-  Card/Images/Illust/{tcg,ocg}/<id> (unloads it again if the game hadn't loaded it), encodes it with
-  AssetHelper.TextureToJPG (new; destroys its temp texture) and sends it base64. 48-card art cache.
-  Data/companion-off.flag turns the feed off.
-- Companion: foreground service listening on 127.0.0.1:47290; while the game is connected it shows a
-  NOT_FOCUSABLE TYPE_APPLICATION_OVERLAY window on the presentation display (Thor bottom screen,
-  display 4, 1240x1080), so the game keeps pad focus; removed 2 s after the game disconnects. Shows a
-  drawn card face (frame colour, attribute, level stars, real art), the full text, and a strip of
-  recent cards (tap to recall; only cards that stayed 0.4 s). ✕ or the notification hides it.
-  Restarts on boot / app update if enabled. Install: adb install, open "Duel Companion", allow
-  "display over other apps", Start.
-- Verified on the Thor: Duel Starter, duel hand (monsters, spells, traps), deck editor detail with
-  arrows; chip taps don't move the game's focus.
+Duel Companion (companion/, in-game since 2026-12-10; the separate APK was retired and uninstalled):
+- companion/build.sh: javac + d8 -> companion/out/companion.dex; build-module.sh ships it next to Data
+  (files/YgoMaster/companion.dex).
+- native/src/companion.cpp (in libygomaster.so): JNI_GetCreatedJavaVMs, app class loader via
+  ActivityThread.currentApplication, UnityPlayer.currentActivity, InMemoryDexClassLoader(dex) ->
+  dev.renae.duelcompanion.Companion.start(activity). Exports ygom_companion_start/post/take_request;
+  Companion.nativeRequest(int) is registered with RegisterNatives (taps -> card requests).
+- Java: Companion shows CompanionView as a Presentation of the game's own activity on the presentation
+  display (Thor bottom screen, display 4, 1240x1080 ≈ 540x470 dp), FLAG_NOT_FOCUSABLE so the pad stays
+  with the game; follows display add/remove. Art JPGs are decoded on the sender thread.
+- Managed: Shims/Companion.cs (queue + sender thread, retries start until the activity exists, sticky
+  "card"/"art"/"duel" lines replayed on start); Shims/CardFeed.cs (GetDesc* hooks as before, plus
+  tapped-card requests and a cached Name(id)); Shims/DuelFeed.cs (below). Data/companion-off.flag turns
+  it all off.
+- CardFeed: hooks YgomGame.Card.Content GetDesc / GetDescWithoutPendulum /
+  GetDescWithoutPendulumForCardInfo to note the card id; next frame looks up name, texts, frame,
+  attribute, type/kind, level/rank/link, ATK/DEF, scale; after 15 frames on a card it sends the art
+  (Card/Images/Illust/{tcg,ocg}/<id> via AssetHelper.TextureToJPG, 48-card cache).
+- DuelFeed: DuelDll.RunEffect (patched) forwards every engine effect. While DuelClient.instance exists
+  and DuelStart was seen it snapshots every card (uid -> player/zone/index/face/cardId) through the
+  libduel DLL_Duel* exports on frames with new effects (every 30 frames otherwise), and diffs: draws,
+  adds to hand, summons/sets/activations/flips, to GY/banished/deck/Extra, LP changes, turns. Engine
+  events add chain activations (ChainSet: p1&0xFF player, p3 = uid<<16 | link), attacks
+  (BattleAttack p3==-1: p1 = player | zone<<8) and the result (DuelEnd). Polls pause between
+  CpuThinking p2=0 and p2=1: the CPU plays moves out on the engine and queries return that simulation.
+  Zones: 0-4 monster, 5-6 Extra Monster, 7-11 S/T, 12 Field, 13 hand, 14 Extra, 15 Deck, 16 GY, 17
+  banished. TurnNum is 0-based. Only visible cards are named (opponent hand/sets/deck stay anonymous).
+  Data/duelfeed-debug.flag logs raw events + snapshots.
+- View: outside duels the card panel (drawn face with art, full text) + RECENT list. In a duel: player
+  strips (LP + bar, ▶ turn/phase, chips Hand/Deck/Extra/GY/Ban), DUEL LOG (newest first, coloured by
+  player; chains green, attacks gold, damage red), tabs from chips: YOUR HAND, YOUR EXTRA DECK, both
+  GYs and banished piles. Tap any name to read the card. ◐ blacks the screen out (tap to restore).
+- Verified on the Thor: card view in menus, Player and CPU-vs-CPU duels (Duel Starter P1 = CPU),
+  hand tab + tap-to-read, chain/attack/LP/summon/GY lines, 0 crashes.
 - Il2CppDump.cs (research aid): Data/dump-il2cpp.flag -> Data/il2cpp-dump.txt (classes, fields with
   offsets, methods with absolute addresses), flag deleted after.
 
 ## Next
 1. YDKe clipboard import/export via Android ClipboardManager (Duel Starter + deck editor).
-1b. Companion ideas: live duel values (current ATK/DEF from CardInfoData), duel log / chain view,
-   LP + phase; controller glyph set closer to the Thor.
+1b. Companion ideas: live ATK/DEF of field monsters, attack targets in the log; controller glyph set
+   closer to the Thor.
 2. Custom home background: retry CustomBackground.Init once BGManager exists.
 3. Android equivalents for the 4 failing PC types if anything depends on them (billing UI, storage IO).
 

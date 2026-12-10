@@ -184,6 +184,20 @@ index 20776b5..3257063 100644
          public static IL2Class Instance_Class = Assembler.GetAssembly("UnityEngine.CoreModule").GetClass("UnityAction", "UnityEngine.Events");
          public static IL2Class ActionClass = typeof(Action).GetClass();
      }
+diff --git a/YgoMasterClient/DuelDll.cs b/YgoMasterClient/DuelDll.cs
+index 925d39a..ddabdb1 100644
+--- a/YgoMasterClient/DuelDll.cs
++++ b/YgoMasterClient/DuelDll.cs
+@@ -413,6 +413,9 @@ namespace YgoMasterClient
+ 
+         static int RunEffect(int id, int param1, int param2, int param3)
+         {
++#if ANDROID
++            DuelFeed.OnRunEffect(id, param1, param2, param3);
++#endif
+             if (IsPvpDuel || IsPvpSpectator)
+             {
+                 DuelEmoteHelper.OnRunEffect((DuelViewType)id, param1, param2, param3);
 diff --git a/YgoMasterClient/DuelStarter.cs b/YgoMasterClient/DuelStarter.cs
 index 579dae7..700ae20 100644
 --- a/YgoMasterClient/DuelStarter.cs
@@ -401,7 +415,7 @@ index 579dae7..700ae20 100644
              {
                  buttonStringInfoCurrentValue.GetSetMethod().Invoke(buttonPtr, new IntPtr[] { new IL2String(GetDeckName(deck)).ptr });
 diff --git a/YgoMasterClient/Program.cs b/YgoMasterClient/Program.cs
-index 9560baf..5eb80ab 100644
+index 9560baf..0567aca 100644
 --- a/YgoMasterClient/Program.cs
 +++ b/YgoMasterClient/Program.cs
 @@ -378,7 +378,20 @@ namespace YgoMasterClient
@@ -441,7 +455,7 @@ index 9560baf..5eb80ab 100644
                  });
  
                  if (ClientSettings.ShowConsole)
-@@ -522,6 +542,30 @@ unsafe static class Win32Hooks
+@@ -522,6 +542,31 @@ unsafe static class Win32Hooks
  
      static Win32Hooks()
      {
@@ -463,6 +477,7 @@ index 9560baf..5eb80ab 100644
 +        HandleActions();
 +        try { YgoMasterClient.ThorPad.Tick(); } catch (Exception e) { Console.WriteLine("[ThorPad] " + e.Message); }
 +        try { YgoMasterClient.CardFeed.Tick(); } catch (Exception e) { Console.WriteLine("[CardFeed] " + e.Message); }
++        try { YgoMasterClient.DuelFeed.Tick(); } catch (Exception e) { Console.WriteLine("[DuelFeed] " + e.Message); }
 +        hookEventSystemUpdate.Original(thisPtr);
 +    }
 +

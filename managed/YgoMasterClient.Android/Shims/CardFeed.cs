@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using IL2CPP;
@@ -9,18 +8,15 @@ using IL2CPP;
 namespace YgoMasterClient
 {
     /// <summary>
-    /// Feeds the card the player is looking at to the Thor's bottom-screen companion (thor-companion APK).
+    /// Feeds the card the player is looking at to the Thor's bottom-screen companion (see Companion).
     ///
     /// Every card text panel (duel card info, deck editor, card lists, packs) asks YgomGame.Card.Content for
     /// the card's description, so the GetDesc* methods are hooked to note the card id. The full card info is
-    /// looked up on the next frame tick and sent as one JSON line to 127.0.0.1:47290, where the companion
-    /// listens. No companion running = nothing happens (the sender retries every few seconds).
-    /// Data/companion-off.flag turns the feed off.
+    /// looked up on the next frame tick and posted as one JSON line. Cards tapped in the companion (duel log,
+    /// graveyards, recent list) come back as requests and are described the same way.
     /// </summary>
     static unsafe class CardFeed
     {
-        public const int Port = 47290;
-
         delegate IntPtr Del_GetDesc(IntPtr thisPtr, int cardId, bool replaceAlnum, IntPtr method);
         static Hook<Del_GetDesc> hookGetDesc, hookGetDescNoPend, hookGetDescNoPendInfo;
 
@@ -41,10 +37,7 @@ namespace YgoMasterClient
         static readonly Dictionary<int, string> artCache = new Dictionary<int, string>();
         static readonly Queue<int> artOrder = new Queue<int>();
 
-        static readonly object sendLock = new object();
-        static readonly Queue<string> pending = new Queue<string>();
-        static string lastCard, lastArt;
-        static readonly AutoResetEvent wake = new AutoResetEvent(false);
+        static int requestedId;
 
         static IL2Method M(IL2Class c, string name, int args)
         {
@@ -54,9 +47,8 @@ namespace YgoMasterClient
         static void Init()
         {
             initDone = true;
-            if (File.Exists(Path.Combine(Program.DataDir, "companion-off.flag")))
+            if (!Companion.Init())
             {
-                Console.WriteLine("[CardFeed] off (companion-off.flag)");
                 return;
             }
             IL2Class content = Assembler.GetAssembly("Assembly-CSharp").GetClass("Content", "YgomGame.Card");
@@ -85,10 +77,8 @@ namespace YgoMasterClient
             hookGetDescNoPend = new Hook<Del_GetDesc>(GetDescNoPend, M(content, "GetDescWithoutPendulum", 2));
             hookGetDescNoPendInfo = new Hook<Del_GetDesc>(GetDescNoPendInfo, mGetDescNoPend);
 
-            Thread t = new Thread(SendLoop) { IsBackground = true, Name = "CardFeed" };
-            t.Start();
             initOk = true;
-            Console.WriteLine("[CardFeed] on, companion port " + Port);
+            Console.WriteLine("[CardFeed] on");
         }
 
         static void Note(int cardId)
@@ -124,11 +114,19 @@ namespace YgoMasterClient
                 try { Init(); }
                 catch (Exception e) { Console.WriteLine("[CardFeed] init failed: " + e); }
             }
-            int id = seenCardId;
             if (!initOk)
             {
                 return;
             }
+            int req = Companion.TakeRequest();
+            if (req > 0)
+            {
+                // a card tapped in the companion: show it as if the player had looked at it
+                requestedId = req;
+                seenCardId = req;
+                sentCardId = 0;
+            }
+            int id = seenCardId;
             if (id == sentCardId)
             {
                 if (id != artSentId && ++stableFrames >= ArtDelayFrames)
@@ -159,7 +157,8 @@ namespace YgoMasterClient
             inLookup = true;
             try
             {
-                Send(Describe(id), true);
+                Send(Describe(id, id == requestedId), true);
+                requestedId = 0;
             }
             catch (Exception e)
             {
@@ -249,11 +248,42 @@ namespace YgoMasterClient
             return r == null ? "" : new IL2String(r.ptr).ToString();
         }
 
-        static string Describe(int id)
+        /// <summary>The card's name (for the duel log), cached.</summary>
+        public static string Name(int id)
+        {
+            string n;
+            if (names.TryGetValue(id, out n))
+            {
+                return n;
+            }
+            if (!initOk || id <= 0)
+            {
+                return "#" + id;
+            }
+            inLookup = true;
+            try
+            {
+                n = Str2(fInstance.GetValue().ptr, mGetName, id);
+            }
+            catch
+            {
+                n = "#" + id;
+            }
+            finally
+            {
+                inLookup = false;
+            }
+            names[id] = n;
+            return n;
+        }
+        static readonly Dictionary<int, string> names = new Dictionary<int, string>();
+
+        static string Describe(int id, bool requested)
         {
             IntPtr c = fInstance.GetValue().ptr;
             StringBuilder sb = new StringBuilder(512);
             sb.Append("{\"type\":\"card\",\"id\":").Append(id);
+            if (requested) sb.Append(",\"requested\":true");
             Field(sb, "name", Str2(c, mGetName, id));
             Field(sb, "desc", Str2(c, mGetDescNoPend, id));
             Field(sb, "pendDesc", Str2(c, mGetDescOfPend, id));
@@ -282,96 +312,16 @@ namespace YgoMasterClient
 
         static void Field(StringBuilder sb, string name, string value)
         {
-            sb.Append(",\"").Append(name).Append("\":\"");
-            foreach (char ch in value ?? "")
-            {
-                switch (ch)
-                {
-                    case '"': sb.Append("\\\""); break;
-                    case '\\': sb.Append("\\\\"); break;
-                    case '\n': sb.Append("\\n"); break;
-                    case '\r': break;
-                    case '\t': sb.Append("\\t"); break;
-                    default:
-                        if (ch < 0x20) sb.Append("\\u").Append(((int)ch).ToString("x4"));
-                        else sb.Append(ch);
-                        break;
-                }
-            }
-            sb.Append('"');
+            Companion.Field(sb, name, value);
         }
 
         static void Send(string line, bool isCard)
         {
-            lock (sendLock)
+            if (isCard)
             {
-                if (isCard)
-                {
-                    lastCard = line;
-                    lastArt = null;
-                }
-                else
-                {
-                    lastArt = line;
-                }
-                pending.Enqueue(line);
-                while (pending.Count > 8)
-                {
-                    pending.Dequeue();
-                }
+                Companion.Forget("art");
             }
-            wake.Set();
-        }
-
-        static void SendLoop()
-        {
-            while (true)
-            {
-                try
-                {
-                    using (TcpClient client = new TcpClient())
-                    {
-                        client.NoDelay = true;
-                        client.Connect("127.0.0.1", Port);
-                        NetworkStream stream = client.GetStream();
-                        lock (sendLock)
-                        {
-                            // a fresh companion gets the current card straight away
-                            pending.Clear();
-                            if (lastCard != null) pending.Enqueue(lastCard);
-                            if (lastArt != null) pending.Enqueue(lastArt);
-                        }
-                        Write(stream, "{\"type\":\"hello\",\"app\":\"YgoMaster\"}");
-                        while (true)
-                        {
-                            string line;
-                            lock (sendLock)
-                            {
-                                line = pending.Count > 0 ? pending.Dequeue() : null;
-                            }
-                            if (line != null)
-                            {
-                                Write(stream, line);
-                            }
-                            else if (!wake.WaitOne(5000))
-                            {
-                                Write(stream, "{\"type\":\"ping\"}");
-                            }
-                        }
-                    }
-                }
-                catch (Exception)
-                {
-                    // companion not running (or it closed): retry quietly
-                }
-                Thread.Sleep(3000);
-            }
-        }
-
-        static void Write(NetworkStream stream, string line)
-        {
-            byte[] b = Encoding.UTF8.GetBytes(line + "\n");
-            stream.Write(b, 0, b.Length);
+            Companion.Post(line, isCard ? "card" : "art");
         }
     }
 }

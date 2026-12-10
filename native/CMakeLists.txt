@@ -7,7 +7,7 @@ set(SH ${TP}/shadowhook-2.0.1/aar/prefab/modules/shadowhook)
 add_library(shadowhook SHARED IMPORTED)
 set_target_properties(shadowhook PROPERTIES IMPORTED_LOCATION ${SH}/libs/android.arm64-v8a/libshadowhook.so)
 
-add_library(ygomaster SHARED src/loader.cpp src/extras.cpp)
+add_library(ygomaster SHARED src/loader.cpp src/extras.cpp src/companion.cpp)
 target_include_directories(ygomaster PRIVATE ${SH}/include ${TP}/minimp3)
 target_link_libraries(ygomaster shadowhook log dl)
 target_compile_options(ygomaster PRIVATE -fvisibility=hidden -O2)
