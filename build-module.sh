@@ -14,5 +14,7 @@ rm -f "$OUT/ygomaster-module.zip"; (cd "$STAGE" && zip -qr9 "$OUT/ygomaster-modu
 # managed side -> /sdcard/Android/data/jp.konami.masterduel/files/YgoMaster
 M=$OUT/YgoMaster; rm -rf "$M/mono" && mkdir -p "$M/mono"
 cp "$MONO"/lib/net10.0/*.dll "$MONO/native/System.Private.CoreLib.dll" "$M/mono/"
-cp "$ROOT/managed/out/YgoMasterAndroid.dll" "$M/"
+cp "$ROOT/managed/out/YgoMasterAndroid.dll" "$ROOT/managed/out/YgoMasterClient.dll" "$ROOT/managed/out/YgoMaster.dll" "$M/"
+# upstream Data (settings, card lists, solo, shop...). Player saves live in Data/Players: never overwrite on device.
+rm -rf "$M/Data" && cp -r "$ROOT/upstream/YgoMaster/YgoMaster/Data" "$M/Data"
 echo "module: $OUT/ygomaster-module.zip  managed: $M"

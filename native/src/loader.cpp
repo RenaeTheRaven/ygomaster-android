@@ -4,10 +4,13 @@
 //    il2cpp) and runs YgoMasterAndroid.Bootstrap.Start, while the game's thread waits
 //  - exports the WL_* hook API used by YgoMasterClient (MinHook semantics on ShadowHook)
 #include <android/log.h>
+#include <ctype.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <link.h>
 #include <pthread.h>
+#include <semaphore.h>
+#include <unistd.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -99,19 +102,93 @@ static void appendDlls(std::string &tpa, const std::string &dir) {
     closedir(d);
 }
 
+
+// ---------------------------------------------------------------- Windows API stand-ins
+// YgoMasterClient/Server P/Invoke a few kernel32/user32 functions. On Android they are
+// answered here (see pinvokeOverride). Strings: plain DllImport string = UTF-8, CharSet.Unicode = UTF-16.
+static void *handleForName(const char *path);
+
+static int w_SetDllDirectoryW(const char16_t *) { return 1; }
+static void *w_LoadLibrary(const char *path) {
+    void *h = handleForName(path);
+    if (!h && path) h = dlopen(path, RTLD_NOW);
+    if (!h) LOGE("LoadLibrary(%s) failed", path ? path : "null");
+    return h;
+}
+static void *w_GetModuleHandle(const char *path) { return handleForName(path); }
+static void *w_GetProcAddress(void *h, const char *name) { return (h && name) ? dlsym(h, name) : nullptr; }
+static int w_FreeLibrary(void *) { return 1; }
+static int w_AllocConsole() { return 1; }
+static int w_FreeConsole() { return 1; }
+static void *w_GetConsoleWindow() { return nullptr; }
+static void *w_GetStdHandle(uint32_t) { return nullptr; }
+static void w_SetStdHandle(uint32_t, void *) {}
+static int w_SetConsoleCP(int) { return 1; }
+static uint32_t w_GetACP() { return 65001; }
+static int w_WriteConsoleW(void *, const char16_t *buf, uint32_t n, uint32_t *written, void *) {
+    std::string out;
+    for (uint32_t i = 0; buf && i < n; i++) {  // UTF-16 -> UTF-8 (BMP is enough for log text)
+        char16_t c = buf[i];
+        if (c < 0x80) out += (char)c;
+        else if (c < 0x800) { out += (char)(0xC0 | (c >> 6)); out += (char)(0x80 | (c & 0x3F)); }
+        else { out += (char)(0xE0 | (c >> 12)); out += (char)(0x80 | ((c >> 6) & 0x3F)); out += (char)(0x80 | (c & 0x3F)); }
+    }
+    if (!out.empty()) LOGI("%s", out.c_str());
+    if (written) *written = n;
+    return 1;
+}
+static int w_SetWindowTextW(void *, const char16_t *) { return 1; }
+static int w_ShowWindow(void *, int) { return 1; }
+static int w_IsWindowVisible(void *) { return 0; }
+
+static const struct { const char *name; void *fn; } kWin32[] = {
+    {"SetDllDirectoryW", (void *)w_SetDllDirectoryW}, {"LoadLibrary", (void *)w_LoadLibrary},
+    {"LoadLibraryA", (void *)w_LoadLibrary}, {"GetModuleHandle", (void *)w_GetModuleHandle},
+    {"GetModuleHandleA", (void *)w_GetModuleHandle}, {"GetProcAddress", (void *)w_GetProcAddress},
+    {"FreeLibrary", (void *)w_FreeLibrary}, {"AllocConsole", (void *)w_AllocConsole},
+    {"FreeConsole", (void *)w_FreeConsole}, {"GetConsoleWindow", (void *)w_GetConsoleWindow},
+    {"GetStdHandle", (void *)w_GetStdHandle}, {"SetStdHandle", (void *)w_SetStdHandle},
+    {"SetConsoleCP", (void *)w_SetConsoleCP}, {"GetACP", (void *)w_GetACP},
+    {"WriteConsoleW", (void *)w_WriteConsoleW}, {"WriteConsole", (void *)w_WriteConsoleW},
+    {"SetWindowTextW", (void *)w_SetWindowTextW}, {"ShowWindow", (void *)w_ShowWindow},
+    {"IsWindowVisible", (void *)w_IsWindowVisible},
+};
+
 static void *g_hIl2cpp, *g_hDuel, *g_hSelf;
+
+// "../masterduel_Data/Plugins/x86_64/duel.dll" -> "duel"; "libil2cpp.so" -> "il2cpp"
+static std::string libKey(const char *path) {
+    std::string s = path ? path : "";
+    size_t slash = s.find_last_of("/\\");
+    if (slash != std::string::npos) s = s.substr(slash + 1);
+    for (auto &c : s) c = (char)tolower((unsigned char)c);
+    for (const char *ext : {".dll", ".so"}) {
+        size_t n = strlen(ext);
+        if (s.size() > n && s.compare(s.size() - n, n, ext) == 0) { s.resize(s.size() - n); break; }
+    }
+    if (s.rfind("lib", 0) == 0) s = s.substr(3);
+    return s;
+}
+
+static void *handleForName(const char *path) {
+    std::string k = libKey(path);
+    if (k == "gameassembly" || k == "il2cpp") return g_hIl2cpp;
+    if (k == "duel") return g_hDuel;
+    if (k == "ygomasterloader" || k == "ygomaster") return g_hSelf;
+    return nullptr;
+}
 
 // Native P/Invoke override (monovm property PINVOKE_OVERRIDE): resolve the PC library
 // names against the handles captured inside the game, without calling back into C#.
-static bool nameIs(const char *lib, const char *a, const char *b, const char *c) {
-    return strcasecmp(lib, a) == 0 || strcasecmp(lib, b) == 0 || strcasecmp(lib, c) == 0;
-}
 static void *pinvokeOverride(const char *library, const char *entry) {
     if (!library || !entry) return nullptr;
-    void *h = nullptr;
-    if (nameIs(library, "GameAssembly", "GameAssembly.dll", "libil2cpp.so")) h = g_hIl2cpp;
-    else if (nameIs(library, "duel", "duel.dll", "libduel.so")) h = g_hDuel;
-    else if (nameIs(library, "YgoMasterLoader", "YgoMasterLoader.dll", "libygomaster.so")) h = g_hSelf;
+    std::string k = libKey(library);
+    if (k == "kernel32" || k == "user32") {
+        for (auto &w : kWin32) if (strcmp(w.name, entry) == 0) return w.fn;
+        LOGE("no Android stand-in for %s!%s", library, entry);
+        return nullptr;
+    }
+    void *h = handleForName(library);
     if (!h) return nullptr;
     void *f = dlsym(h, entry);
     if (!f) LOGE("pinvoke %s!%s not found", library, entry);
@@ -132,7 +209,27 @@ static void *gameHandle(const char *name) {
     return h;
 }
 
+static sem_t g_initDone;
+
+// Called once the helper thread is finished with setup, on every path.
+static void signalInitDone() { sem_post(&g_initDone); }
+
+static void *monoThreadMain();
+
 static void *monoThread(void *) {
+    bool ranMono = monoThreadMain() != nullptr;
+    signalInitDone();
+    if (ranMono) {
+        // This thread is attached to Mono. Detaching (or exiting) aborts under coop suspend
+        // ("Cannot transition ... from STATE_BLOCKING"), so park it forever in a native wait;
+        // it is already in Mono's GC-safe state, so the GC never waits for it.
+        for (;;) pause();
+    }
+    return nullptr;
+}
+
+// Returns non-null if Mono was started on this thread.
+static void *monoThreadMain() {
     // il2cpp API calls from this thread need it attached to the il2cpp runtime.
     void *il2cpp = g_hIl2cpp = gameHandle("libil2cpp.so");
     auto domainGet = (void *(*)())dlsym(il2cpp, "il2cpp_domain_get");
@@ -146,6 +243,12 @@ static void *monoThread(void *) {
     std::string base = kBaseDir;
     std::string corelib = base + "/mono/System.Private.CoreLib.dll";
     struct stat st;
+    if (stat((base + "/Disabled.txt").c_str(), &st) == 0) {
+        g_status = "disabled (YgoMaster/Disabled.txt exists)";
+        LOGI("%s, game runs unmodded", g_status.c_str());
+        threadDetach(il2cppThread);
+        return nullptr;
+    }
     if (!mono || stat(corelib.c_str(), &st) != 0) {
         g_status = "missing runtime: " + corelib;
         LOGE("%s (game continues unmodded)", g_status.c_str());
@@ -185,7 +288,7 @@ static void *monoThread(void *) {
         g_status = "bootstrap not found: " + boot;
         LOGE("%s", g_status.c_str());
         threadDetach(il2cppThread);
-        return nullptr;
+        return (void *)1;  // Mono is initialised on this thread: must not exit
     }
     char arg[1024];
     snprintf(arg, sizeof arg, "il2cpp=%p;duel=%p;loader=%p;dir=%s", il2cpp, duel, self, base.c_str());
@@ -201,20 +304,23 @@ static void *monoThread(void *) {
         g_status = "started";
         LOGI("bootstrap returned");
     }
-    // Leave Mono so this thread's exit detaches cleanly; game threads attach on demand.
-    ((void (*)(void *))dlsym(mono, "mono_thread_detach"))(((void *(*)())dlsym(mono, "mono_thread_current"))());
     threadDetach(il2cppThread);
-    return nullptr;
+    return (void *)1;
 }
 
 static int hookIl2cppInit(const char *domainName) {
     int r = g_origIl2cppInit(domainName);
     LOGI("il2cpp_init(%s) = %d, starting YgoMaster", domainName ? domainName : "", r);
+    sem_init(&g_initDone, 0, 0);
     pthread_t t;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);
-    if (pthread_create(&t, &attr, monoThread, nullptr) == 0) pthread_join(t, nullptr);  // synchronous, like the PC loader
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&t, &attr, monoThread, nullptr) == 0) {
+        pthread_setname_np(t, "YgoMasterInit");
+        while (sem_wait(&g_initDone) != 0) {}  // synchronous, like the PC loader
+    }
     pthread_attr_destroy(&attr);
     LOGI("YgoMaster init finished: %s", g_status.c_str());
     return r;
@@ -236,7 +342,9 @@ EXPORT void ygom_post_specialize() {
     int r = shadowhook_init(SHADOWHOOK_MODE_UNIQUE, true);
     if (r != 0) { LOGE("shadowhook_init: %s", shadowhook_to_errmsg(r)); return; }
     shadowhook_register_dl_init_callback(nullptr, onLibraryLoaded, nullptr);
-    LOGI("waiting for libil2cpp.so");
+    Dl_info self = {};
+    dladdr((void *)onLibraryLoaded, &self);
+    LOGI("waiting for libil2cpp.so (libygomaster base %p, onLibraryLoaded %p)", self.dli_fbase, (void *)onLibraryLoaded);
 }
 
 EXPORT const char *ygom_status() { return g_status.c_str(); }

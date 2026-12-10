@@ -1,0 +1,78 @@
+diff --git a/YgoMasterClient/Program.cs b/YgoMasterClient/Program.cs
+index 9560baf..5bce4d0 100644
+--- a/YgoMasterClient/Program.cs
++++ b/YgoMasterClient/Program.cs
+@@ -378,7 +378,20 @@ namespace YgoMasterClient
+                 // Uncomment the following for easier logging of solo content
+                 foreach (Type type in nativeTypes)
+                 {
++#if ANDROID
++                    // Some types are PC/Steam-specific; log and keep going instead of aborting.
++                    try
++                    {
++                        System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(type.TypeHandle);
++                    }
++                    catch (Exception e)
++                    {
++                        Exception inner = e.InnerException ?? e;
++                        Console.WriteLine("[Android] type init failed: " + type.FullName + ": " + inner.GetType().Name + ": " + inner.Message + " @ " + (inner.StackTrace ?? "").Split('\n')[0].Trim());
++                    }
++#else
+                     System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(type.TypeHandle);
++#endif
+                 }
+                 PInvoke.WL_EnableAllHooks(true);
+ 
+@@ -522,6 +535,28 @@ unsafe static class Win32Hooks
+ 
+     static Win32Hooks()
+     {
++#if ANDROID
++        // Android has no Win32 message pump: run the queued actions on Unity's main thread
++        // once per frame from UGUI's EventSystem.Update instead.
++        IL2Assembly uiAssembly = Assembler.GetAssembly("UnityEngine.UI");
++        IL2Class eventSystem = uiAssembly.GetClass("EventSystem", "UnityEngine.EventSystems");
++        eventSystemUpdateDelegate = EventSystemUpdate;
++        hookEventSystemUpdate = new Hook<Del_EventSystemUpdate>(eventSystemUpdateDelegate, eventSystem.GetMethod("Update"));
++    }
++
++    delegate void Del_EventSystemUpdate(IntPtr thisPtr);
++    static Hook<Del_EventSystemUpdate> hookEventSystemUpdate;
++    static Del_EventSystemUpdate eventSystemUpdateDelegate;
++
++    static void EventSystemUpdate(IntPtr thisPtr)
++    {
++        HandleActions();
++        hookEventSystemUpdate.Original(thisPtr);
++    }
++
++    static void InitWin32Hooks()
++    {
++#endif
+         IntPtr user32 = PInvoke.GetModuleHandle("user32.dll");
+ 
+         IntPtr addrA = PInvoke.GetProcAddress(user32, "PeekMessageA");
+diff --git a/YgoMasterServer/GameServer.cs b/YgoMasterServer/GameServer.cs
+index a97ded6..dfd938e 100644
+--- a/YgoMasterServer/GameServer.cs
++++ b/YgoMasterServer/GameServer.cs
+@@ -135,7 +135,9 @@ namespace YgoMaster
+                     }
+                 });
+                 updateThread.CurrentCulture = CultureInfo.InvariantCulture;
++#if !ANDROID // COM apartments do not exist off Windows
+                 updateThread.SetApartmentState(ApartmentState.STA);
++#endif
+                 updateThread.Start();
+ 
+                 Console.WriteLine("Initialized");
+@@ -163,7 +165,9 @@ namespace YgoMaster
+                 }
+             });
+             thread.CurrentCulture = CultureInfo.InvariantCulture;
++#if !ANDROID // COM apartments do not exist off Windows
+             thread.SetApartmentState(ApartmentState.STA);
++#endif
+             thread.Start();
+         }
+ 

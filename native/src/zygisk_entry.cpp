@@ -43,6 +43,14 @@ public:
         }
         int dir = api_->getModuleDir();
         if (dir < 0) { LOGE("getModuleDir failed"); return; }
+        // Off switch with zero footprint (nothing loaded, nothing hooked): the file
+        // /data/adb/modules/ygomaster/off. Checked at every launch, no reboot needed.
+        if (faccessat(dir, "off", F_OK, 0) == 0) {
+            LOGI("YgoMaster is off (module file 'off' exists): %s runs unmodified", kPackage);
+            close(dir);
+            api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+            return;
+        }
         for (auto &lib : kLibs) {
             void *h = loadFromModule(dir, lib.name);
             if (!h && lib.required) { LOGE("required %s failed, YgoMaster disabled", lib.name); core_ = nullptr; close(dir); return; }

@@ -1,25 +1,67 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 
 namespace YgoMasterAndroid
 {
-    // Entry point called by libygomaster.so right after il2cpp_init.
+    // Entry point called by libygomaster.so right after il2cpp_init (on an il2cpp-attached
+    // helper thread; the game's own thread waits until Start returns, like the PC loader).
     public static class Bootstrap
     {
         public static IntPtr Il2Cpp, Duel, Loader;
         public static string BaseDir;
-
-        static readonly Dictionary<string, Func<IntPtr>> LibraryMap = new Dictionary<string, Func<IntPtr>>(StringComparer.OrdinalIgnoreCase)
-        {
-            { "GameAssembly", () => Il2Cpp }, { "GameAssembly.dll", () => Il2Cpp }, { "libil2cpp.so", () => Il2Cpp },
-            { "duel", () => Duel }, { "duel.dll", () => Duel }, { "libduel.so", () => Duel },
-            { "YgoMasterLoader", () => Loader }, { "YgoMasterLoader.dll", () => Loader }, { "libygomaster.so", () => Loader },
-        };
+        static object server;  // keep the in-process GameServer alive
 
         public static void Start(string args)
+        {
+            ParseArgs(args);
+            Console.SetOut(new LogcatWriter(4));
+            Console.SetError(new LogcatWriter(6));
+            CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+            Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
+            Log.Info("Bootstrap il2cpp=0x" + Il2Cpp.ToString("x") + " duel=0x" + Duel.ToString("x") + " dir=" + BaseDir);
+
+            // Upstream resolves Data relative to the current directory (server) and to its own
+            // assembly folder (client): both are the YgoMaster folder here.
+            Environment.CurrentDirectory = BaseDir;
+
+            if (!File.Exists(Path.Combine(BaseDir, "NoServer.txt")))
+            {
+                StartServer();
+            }
+            StartClient();
+        }
+
+        static void StartServer()
+        {
+            try
+            {
+                Assembly asm = Assembly.Load("YgoMaster");
+                Type type = asm.GetType("YgoMaster.GameServer", true);
+                server = Activator.CreateInstance(type, true);
+                type.GetMethod("Start", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Invoke(server, null);
+                Log.Info("in-process YgoMaster server started");
+            }
+            catch (Exception e)
+            {
+                Log.Error("server failed: " + e);
+            }
+        }
+
+        static void StartClient()
+        {
+            Assembly asm = Assembly.Load("YgoMasterClient");
+            Type program = asm.GetType("YgoMasterClient.Program", true);
+            MethodInfo dllMain = program.GetMethod("DllMain", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            object result = dllMain.Invoke(null, new object[] { null });  // null = offline (not "live")
+            Log.Info("YgoMasterClient.DllMain returned " + result);
+        }
+
+        static void ParseArgs(string args)
         {
             foreach (string part in args.Split(';'))
             {
@@ -34,19 +76,6 @@ namespace YgoMasterAndroid
                     case "dir": BaseDir = value; break;
                 }
             }
-            Log.Info("Bootstrap il2cpp=0x" + Il2Cpp.ToString("x") + " duel=0x" + Duel.ToString("x") + " loader=0x" + Loader.ToString("x") + " dir=" + BaseDir);
-            // Library names are resolved natively by libygomaster.so (PINVOKE_OVERRIDE).
-            SmokeTest();
-        }
-
-        // Map the PC library names onto the handles the loader captured inside the game.
-        public static void RegisterResolver(Assembly assembly)
-        {
-            NativeLibrary.SetDllImportResolver(assembly, (name, asm, path) =>
-            {
-                Func<IntPtr> handle;
-                return LibraryMap.TryGetValue(name, out handle) ? handle() : IntPtr.Zero;
-            });
         }
 
         static IntPtr ParsePtr(string s)
@@ -54,36 +83,40 @@ namespace YgoMasterAndroid
             if (s.StartsWith("0x")) s = s.Substring(2);
             return (IntPtr)long.Parse(s, NumberStyles.HexNumber);
         }
-
-        [DllImport("GameAssembly")] static extern IntPtr il2cpp_domain_get();
-        [DllImport("GameAssembly")] static extern IntPtr il2cpp_domain_get_assemblies(IntPtr domain, ref UIntPtr size);
-        [DllImport("GameAssembly")] static extern IntPtr il2cpp_assembly_get_image(IntPtr assembly);
-        [DllImport("GameAssembly")] static extern IntPtr il2cpp_image_get_name(IntPtr image);
-
-        [DllImport("duel.dll")] static extern int DLL_CardGetAtk(int cardId);
-
-        static void SmokeTest()
-        {
-            Log.Info("smoke: domain");
-            IntPtr domain = il2cpp_domain_get();
-            Log.Info("smoke: domain=0x" + domain.ToString("x"));
-            UIntPtr count = UIntPtr.Zero;
-            IntPtr assemblies = il2cpp_domain_get_assemblies(domain, ref count);
-            Log.Info("il2cpp assemblies: " + count);
-            for (int i = 0; i < (int)count; i++)
-            {
-                string name = Marshal.PtrToStringAnsi(il2cpp_image_get_name(il2cpp_assembly_get_image(Marshal.ReadIntPtr(assemblies, i * IntPtr.Size))));
-                if (name.StartsWith("Assembly-CSharp") || name.StartsWith("Ygom")) Log.Info("  " + name);
-            }
-            // libduel.so resolves (verified); its card data is only loaded later by the game,
-            // so don't call into it this early.
-        }
     }
 
     public static class Log
     {
         [DllImport("liblog.so")] static extern int __android_log_write(int prio, string tag, string text);
-        public static void Info(string text) { __android_log_write(4, "YgoMaster", text); }
-        public static void Error(string text) { __android_log_write(6, "YgoMaster", text); }
+        public static void Write(int priority, string text)
+        {
+            const int chunk = 3000;  // logcat truncates long lines
+            if (string.IsNullOrEmpty(text)) return;
+            for (int i = 0; i < text.Length; i += chunk)
+            {
+                __android_log_write(priority, "YgoMaster", text.Length - i > chunk ? text.Substring(i, chunk) : text.Substring(i));
+            }
+        }
+        public static void Info(string text) { Write(4, text); }
+        public static void Error(string text) { Write(6, text); }
+    }
+
+    // Console.Out/Error -> logcat, one entry per line.
+    sealed class LogcatWriter : TextWriter
+    {
+        readonly int priority;
+        readonly StringBuilder line = new StringBuilder();
+        public LogcatWriter(int priority) { this.priority = priority; }
+        public override Encoding Encoding { get { return Encoding.UTF8; } }
+        public override void Write(char value)
+        {
+            lock (line)
+            {
+                if (value == '\n') { Log.Write(priority, line.ToString().TrimEnd('\r')); line.Clear(); }
+                else line.Append(value);
+            }
+        }
+        public override void Write(string value) { if (value != null) foreach (char c in value) Write(c); }
+        public override void WriteLine(string value) { Write(value); Write('\n'); }
     }
 }

@@ -76,7 +76,30 @@ created for Android ... different hooks and a different hooking library").
 - Dev loop: native/build + managed/out -> tools/deploy-dev.sh (no reboot needed for libygomaster.so
   or managed files; zygisk stub / module layout changes need module reinstall + reboot).
 
+## Milestone 2 (2026-12-09): YgoMaster client + server running in Android Master Duel
+- upstream/YgoMaster = pixeltris/YgoMaster v1.81 (submodule, 9b6b7fa), patches/android.patch applied by
+  tools/apply-patches.sh: Win32Hooks pumps the main-thread action queue from UGUI EventSystem.Update
+  (no PeekMessage on Android); GameServer skips SetApartmentState(STA); client type init logs and continues
+  on PC/Steam-only types (Billing_Steam, WindowsStorageIO, SteamAPI, SteamUtils fail; ~90 others OK).
+- managed/YgoMasterClient.Android + YgoMasterServer.Android build upstream sources unmodified for net10.0;
+  Shims/ provide WinForms (MessageBox->logcat, dialogs, clipboard), Drawing, FolderPicker, GameLauncher.
+- libygomaster.so answers kernel32/user32 P/Invokes (LoadLibrary/GetProcAddress/console...) and exports
+  the PC loader API: WL_*, SetTimeMultiplier (CLOCK_MONOTONIC scaling, lazy), CreateVSyncHook, minimp3.
+- Server runs in-process (Bootstrap -> YgoMaster.GameServer.Start on localhost:4989), client DllMain(null).
+- Verified on the Thor: DllMain returned 0, server answered System.info, title shows Player ID 1111-111-111
+  and plays the title loop. Mono helper thread is parked forever after init (detach aborts under coop).
+- On/off: tools/ygomaster-toggle.sh on|off (module file /data/adb/modules/ygomaster/off; zero footprint
+  when off, no reboot). Left OFF so the official game can download its data.
+- Deploy gotcha: never overwrite a mapped .so in place; tools/deploy-dev.sh stops the game and renames.
+
 ## Next
+1. User: with YgoMaster OFF, finish the tutorial + full data download in the official game.
+2. Turn ON and go past the title: home screen, deck editor, solo, CPU duel (libduel), packs.
+3. Android equivalents for the 4 failing PC types if anything depends on them (billing UI, storage IO).
+4. Clipboard (YDKe) via Android ClipboardManager; deck/replay folders under YgoMaster/Data.
+5. Layer YgoMaster-TCG data (built for YgoMaster 1.60) onto v1.81.
+
+## Old next list
 1. Port YgoMasterClient to net10.0 (Android define): drop GameLauncher, shim kernel32/user32
    (module base via /proc/self/maps, console -> logcat), file dialogs -> fixed folders, clipboard,
    MessageBox -> log, Bitmap -> Unity ImageConversion. Bootstrap.Start -> Program.DllMain.

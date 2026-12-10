@@ -1,0 +1,3 @@
+[submodule "upstream/YgoMaster"]
+	path = upstream/YgoMaster
+	url = https://github.com/pixeltris/YgoMaster.git
