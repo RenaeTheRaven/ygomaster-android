@@ -1,0 +1,36 @@
+diff --git a/YgoMasterServer/Acts/Act_Shop.cs b/YgoMasterServer/Acts/Act_Shop.cs
+index 3b7915e..2e45076 100644
+--- a/YgoMasterServer/Acts/Act_Shop.cs
++++ b/YgoMasterServer/Acts/Act_Shop.cs
+@@ -237,7 +237,8 @@ namespace YgoMaster
+                                 }
+                                 string descStr = Utils.FixIdString(string.Join("\n", desc));
+                                 data["descShortTextId"] = descStr;
+-                                data["descFullTextId"] = descStr;
++                                // YgoMaster-TCG: keep the pack's own full description (set / era text)
++                                data["descFullTextId"] = updateShopText(shopItem.DescFullText);
+                             }
+                             else
+                             {
+diff --git a/YgoMasterServer/DuelSettings.cs b/YgoMasterServer/DuelSettings.cs
+index 1de92b3..1791d25 100644
+--- a/YgoMasterServer/DuelSettings.cs
++++ b/YgoMasterServer/DuelSettings.cs
+@@ -14,7 +14,7 @@ namespace YgoMaster
+     // TODO: Maybe just change this code to be Dictionary<string, object> rather than listing all entries (but keep Deck)
+     class DuelSettings
+     {
+-        public static string DefaultNamePlayer = "Duelist";
++        public static string DefaultNamePlayer = "TCG Player";// YgoMaster-TCG
+         public static string DefaultNameCPU = "CPU";
+         public static Dictionary<int, List<string>> MatIdToBgmId = new Dictionary<int, List<string>>();
+ 
+@@ -301,7 +301,7 @@ namespace YgoMaster
+             // TODO: Maybe set 100 to the default in DuelStarter and go from 100 to -100 instead?
+             if (cpu == int.MaxValue)
+             {
+-                cpu = 100;
++                cpu = 97;// YgoMaster-TCG
+             }
+             if (Type == 2)// tag duel (they are bugged, the decks don't load resulting in an instant victory / defeat)
+             {

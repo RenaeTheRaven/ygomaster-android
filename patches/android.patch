@@ -1,5 +1,79 @@
+diff --git a/YgoMasterClient/AssetHelper.cs b/YgoMasterClient/AssetHelper.cs
+index d168c82..1859474 100644
+--- a/YgoMasterClient/AssetHelper.cs
++++ b/YgoMasterClient/AssetHelper.cs
+@@ -467,10 +467,18 @@ namespace YgoMasterClient
+             IL2Class fileClassInfo = mscorlibAssembly.GetClass("File");
+             methodReadAllBytes = fileClassInfo.GetMethod("ReadAllBytes");
+ 
++#if ANDROID
++            // No UnityPlayer.dll (base 0 + RVA = jump into nowhere): resolve the same functions as il2cpp icalls from libunity.so.
++            // Missing ones stay null so callers throw a managed exception instead of crashing.
++            AudioClip_CUSTOM_Construct_Internal = AndroidIcall<Del_AudioClip_CUSTOM_Construct_Internal>("UnityEngine.AudioClip::Construct_Internal");
++            AudioClip_CUSTOM_CreateUserSound = AndroidIcall<Del_AudioClip_CUSTOM_CreateUserSound>("UnityEngine.AudioClip::CreateUserSound_Injected", "UnityEngine.AudioClip::CreateUserSound");
++            AudioClip_CUSTOM_SetData = AndroidIcall<Del_AudioClip_CUSTOM_SetData>("UnityEngine.AudioClip::SetData_Injected", "UnityEngine.AudioClip::SetData");
++#else
+             long unityPlayer = PInvoke.GetModuleHandle("UnityPlayer.dll").ToInt64();
+             AudioClip_CUSTOM_Construct_Internal = (Del_AudioClip_CUSTOM_Construct_Internal)Marshal.GetDelegateForFunctionPointer((IntPtr)(unityPlayer + ClientSettings.UnityPlayerRVA_AudioClip_CUSTOM_Construct_Internal), typeof(Del_AudioClip_CUSTOM_Construct_Internal));
+             AudioClip_CUSTOM_CreateUserSound = (Del_AudioClip_CUSTOM_CreateUserSound)Marshal.GetDelegateForFunctionPointer((IntPtr)(unityPlayer + ClientSettings.UnityPlayerRVA_AudioClip_CUSTOM_CreateUserSound), typeof(Del_AudioClip_CUSTOM_CreateUserSound));
+             AudioClip_CUSTOM_SetData = (Del_AudioClip_CUSTOM_SetData)Marshal.GetDelegateForFunctionPointer((IntPtr)(unityPlayer + ClientSettings.UnityPlayerRVA_AudioClip_CUSTOM_SetData), typeof(Del_AudioClip_CUSTOM_SetData));
++#endif
+ 
+             IL2Assembly webRequestAssembly = Assembler.GetAssembly("UnityEngine.UnityWebRequestModule");
+             webRequestClass = webRequestAssembly.GetClass("UnityWebRequest");
+@@ -482,14 +490,35 @@ namespace YgoMasterClient
+             downloadHandlerClass = webRequestAssembly.GetClass("DownloadHandler");
+             downloadHandlerCtor = downloadHandlerClass.GetMethod(".ctor");
+ 
++#if ANDROID
++            DownloadHandlerTexture_CUSTOM_Create = AndroidIcall<Del_DownloadHandlerTexture_CUSTOM_Create>("UnityEngine.Networking.DownloadHandlerTexture::Create_Injected", "UnityEngine.Networking.DownloadHandlerTexture::Create");
++            DownloadHandlerTexture_CUSTOM_InternalGetTextureNative = AndroidIcall<Del_DownloadHandlerTexture_CUSTOM_InternalGetTextureNative>("UnityEngine.Networking.DownloadHandlerTexture::InternalGetTextureNative_Injected", "UnityEngine.Networking.DownloadHandlerTexture::InternalGetTextureNative");
++#else
+             DownloadHandlerTexture_CUSTOM_Create = (Del_DownloadHandlerTexture_CUSTOM_Create)Marshal.GetDelegateForFunctionPointer((IntPtr)(unityPlayer + ClientSettings.UnityPlayerRVA_DownloadHandlerTexture_CUSTOM_Create), typeof(Del_DownloadHandlerTexture_CUSTOM_Create));
+             DownloadHandlerTexture_CUSTOM_InternalGetTextureNative = (Del_DownloadHandlerTexture_CUSTOM_InternalGetTextureNative)Marshal.GetDelegateForFunctionPointer((IntPtr)(unityPlayer + ClientSettings.UnityPlayerRVA_DownloadHandlerTexture_CUSTOM_InternalGetTextureNative), typeof(Del_DownloadHandlerTexture_CUSTOM_InternalGetTextureNative));
++#endif
+ 
+             methodAddQuitting = coreModuleAssembly.GetClass("Application", "UnityEngine").GetMethod("add_quitting");
+ 
+             InitSoloTypes();
+         }
+ 
++#if ANDROID
++        static T AndroidIcall<T>(params string[] names) where T : class
++        {
++            foreach (string name in names)
++            {
++                IntPtr ptr = Import.Method.il2cpp_resolve_icall(name);
++                if (ptr != IntPtr.Zero)
++                {
++                    return (T)(object)Marshal.GetDelegateForFunctionPointer(ptr, typeof(T));
++                }
++            }
++            Console.WriteLine("[Android] icall not found: " + names[0]);
++            return null;
++        }
++#endif
++
+         public static void Init()
+         {
+             methodAddQuitting.Invoke(new IntPtr[] { UnityEngine.Events._UnityAction.CreateAction(OnQuitting) });
+diff --git a/YgoMasterClient/CustomBackground.cs b/YgoMasterClient/CustomBackground.cs
+index 61536b0..61a722a 100644
+--- a/YgoMasterClient/CustomBackground.cs
++++ b/YgoMasterClient/CustomBackground.cs
+@@ -263,6 +263,10 @@ namespace YgoMasterClient
+         static List<IntPtr> GetBgObjs()
+         {
+             IL2Object instance = bgManagerClassInfo.GetField("instance").GetValue();
++            if (instance == null)
++            {
++                return new List<IntPtr>();
++            }
+             IntPtr rootBack = GameObject.FindGameObjectByName(bgManagerRoot.GetValue(instance.ptr).ptr, "RootBack");
+             return instance != null ? GameObject.GetChildren(rootBack) : new List<IntPtr>();
+         }
 diff --git a/YgoMasterClient/Program.cs b/YgoMasterClient/Program.cs
-index 9560baf..5bce4d0 100644
+index 9560baf..6b639ff 100644
 --- a/YgoMasterClient/Program.cs
 +++ b/YgoMasterClient/Program.cs
 @@ -378,7 +378,20 @@ namespace YgoMasterClient
@@ -23,7 +97,22 @@ index 9560baf..5bce4d0 100644
                  }
                  PInvoke.WL_EnableAllHooks(true);
  
-@@ -522,6 +535,28 @@ unsafe static class Win32Hooks
+@@ -418,8 +431,14 @@ namespace YgoMasterClient
+                     }
+ 
+                     YgomSystem.Utility.TextData.LoadCustomTextData();
++#if ANDROID
++                    // One failing init must not skip the others (AssetHelper.Init loads the solo gate data)
++                    try { CustomBackground.Init(); } catch (Exception e) { Console.WriteLine("[Android] CustomBackground.Init: " + e); }
++                    try { AssetHelper.Init(); } catch (Exception e) { Console.WriteLine("[Android] AssetHelper.Init: " + e); }
++#else
+                     CustomBackground.Init();
+                     AssetHelper.Init();
++#endif
+                 });
+ 
+                 if (ClientSettings.ShowConsole)
+@@ -522,6 +541,28 @@ unsafe static class Win32Hooks
  
      static Win32Hooks()
      {

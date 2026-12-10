@@ -1,6 +1,7 @@
 #!/bin/sh
 # Assemble the Magisk module zip (native side) and the managed folder for /sdcard.
 set -e
+"$(dirname "$0")/tools/apply-patches.sh"
 ROOT=$(cd "$(dirname "$0")" && pwd)
 OUT=$ROOT/out; STAGE=$OUT/module
 MONO=$ROOT/third_party/mono-android-arm64-10.0.16/pack/runtimes/android-arm64
@@ -16,5 +17,10 @@ M=$OUT/YgoMaster; rm -rf "$M/mono" && mkdir -p "$M/mono"
 cp "$MONO"/lib/net10.0/*.dll "$MONO/native/System.Private.CoreLib.dll" "$M/mono/"
 cp "$ROOT/managed/out/YgoMasterAndroid.dll" "$ROOT/managed/out/YgoMasterClient.dll" "$ROOT/managed/out/YgoMaster.dll" "$M/"
 # upstream Data (settings, card lists, solo, shop...). Player saves live in Data/Players: never overwrite on device.
-rm -rf "$M/Data" && cp -r "$ROOT/upstream/YgoMaster/YgoMaster/Data" "$M/Data"
+# + YgoMaster-TCG campaign data (third_party/YgoMaster-TCG, pinned checkout) unless NO_TCG=1
+if [ -z "$NO_TCG" ] && [ -d "$ROOT/third_party/YgoMaster-TCG/YgoMaster/Data" ]; then
+  python3 -I "$ROOT/tools/merge-tcg.py" "$ROOT/upstream/YgoMaster/YgoMaster/Data" "$ROOT/third_party/YgoMaster-TCG/YgoMaster/Data" "$M/Data"
+else
+  rm -rf "$M/Data" && cp -r "$ROOT/upstream/YgoMaster/YgoMaster/Data" "$M/Data"
+fi
 echo "module: $OUT/ygomaster-module.zip  managed: $M"

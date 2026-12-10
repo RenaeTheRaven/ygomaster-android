@@ -92,12 +92,38 @@ created for Android ... different hooks and a different hooking library").
   when off, no reboot). Left OFF so the official game can download its data.
 - Deploy gotcha: never overwrite a mapped .so in place; tools/deploy-dev.sh stops the game and renames.
 
+## Milestone 3 (2026-12-10): YgoMaster-TCG campaign
+- Source: vngudu/YgoMaster-TCG, pinned checkout in third_party/YgoMaster-TCG (8b9c493, git-ignored;
+  sparse: YgoMaster/Data only). Fork base is upstream 5dfdd090 (~1.60), 109 commits behind v1.81.
+- Code: the fork's only gameplay-relevant code changes are in the server -> patches/tcg.patch
+  (shop full description shows set/era text, default name "TCG Player", default CPU 97). The fork's
+  client changes are bool->int delegate churn already handled upstream (csbool), a Windows icon and
+  a Windows SettingsEditor: not ported. Its GetCardRarities rewrite is an older form of v1.81 logic: kept v1.81.
+- Data: tools/merge-tcg.py (run by build-module.sh; NO_TCG=1 to skip) = v1.81 Data + TCG solo/shop/
+  regulation/structure decks/custom duel wholesale + TCG Settings keys (progressive card list/rarities,
+  craft, rewards, default items, ban list off) + TCG ClientData (1099 pack images, gate art/cards).
+  Game-build offsets (MultiplayerPvp*) stay v1.81. Data/Players is never shipped.
+- tools/deploy-dev.sh keeps Data/Players; RESET_PLAYERS=1 moves it aside (done once for the TCG
+  start: old save at YgoMaster/Players.pre-20261209-235908 on the Thor).
+- Android fixes found on the way (patches/android.patch):
+  - CustomBackground.Init NRE'd (BGManager.instance null at init) and skipped AssetHelper.Init, so
+    custom solo gate thumbs never loaded -> FILE LOAD ERROR Card/Images/Illust/0000 in Stories.
+    Null check + each init in its own try.
+  - UnityPlayer.dll RVA functions (AudioClip/DownloadHandlerTexture _CUSTOM_) were base 0 + RVA ->
+    SIGSEGV at pc 0x2748e0 opening the Shop (custom pack PNGs). Now il2cpp_resolve_icall
+    ("..._Injected" names from libunity.so). AudioClip SetData/CreateUserSound are stripped on
+    Android -> custom MP3 audio unavailable (logged, no crash).
+- Verified on the Thor: home shows "TCG Player"; Solo > Stories lists the TCG gate ("Progressive TCG
+  campaign from Legend of Blue Eyes White Dragon (01) up to Flaming Eternity (14)"); Play opens the
+  "Yu-Gi-Oh! TCG DM Era" duel map with pack art; Shop shows only "01-Core: Legend of Blue Eyes"
+  (March 07 2002, 0/126) with custom art. No crashes. Custom home background not applied (BG not
+  ready at init; cosmetic). Not yet played: a campaign duel.
+
 ## Next
-1. User: with YgoMaster OFF, finish the tutorial + full data download in the official game.
-2. Turn ON and go past the title: home screen, deck editor, solo, CPU duel (libduel), packs.
+1. Play a TCG campaign duel (libduel CPU duel) and open a pack; check unlock progression.
+2. Custom home background: retry CustomBackground.Init once BGManager exists.
 3. Android equivalents for the 4 failing PC types if anything depends on them (billing UI, storage IO).
 4. Clipboard (YDKe) via Android ClipboardManager; deck/replay folders under YgoMaster/Data.
-5. Layer YgoMaster-TCG data (built for YgoMaster 1.60) onto v1.81.
 
 ## Old next list
 1. Port YgoMasterClient to net10.0 (Android define): drop GameLauncher, shim kernel32/user32
