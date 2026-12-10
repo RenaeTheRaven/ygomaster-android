@@ -16,7 +16,10 @@ namespace YgoMasterClient
     /// PCPad1_Axis_* axes of the game's InputManager), so GamePad_Mobile's UpdateFrame/GetKey/GetKeyDown/
     /// GetAnalog are hooked to read legacy Input instead. Ticked once per frame from the EventSystem.Update hook.
     ///
-    /// Data/pad-swap-ab.flag: right face button = accept (Nintendo layout). Data/pad-debug.flag: log focus.
+    /// D-pad focus moves on the mobile layouts are fixed up by PadNav (see there).
+    ///
+    /// Data/pad-swap-ab.flag: right face button = accept (Nintendo layout). Data/pad-debug.flag: log focus
+    /// moves, and R3 dumps every focusable item of the screen.
     /// </summary>
     static unsafe class ThorPad
     {
@@ -37,7 +40,7 @@ namespace YgoMasterClient
 
         static Del_GetKeyInt getKeyInt;
         static IL2Method mGetAxisRaw;
-        static IL2Method mGetCurrentItem, mGetName;
+        static IL2Method mGetCurrentItem;
 
         static bool initDone, initOk, debug;
         static string step;
@@ -52,7 +55,7 @@ namespace YgoMasterClient
         // GamePad.ANALOG_* -> value this frame (sticks: up/right positive)
         static readonly Dictionary<int, float> analog = new Dictionary<int, float>();
         static int analogLX = -1, analogLY = -1, analogRX = -1, analogRY = -1, analogL2 = -1, analogR2 = -1;
-        static int buttonL2 = -1, buttonR2 = -1, buttonUp = -1, buttonDown = -1, buttonLeft = -1, buttonRight = -1;
+        static int buttonR3 = -1, buttonL2 = -1, buttonR2 = -1, buttonUp = -1, buttonDown = -1, buttonLeft = -1, buttonRight = -1;
         const float StickDeadZone = 0.2f;
         const float StickAsDpad = 0.5f;
 
@@ -77,7 +80,6 @@ namespace YgoMasterClient
             IL2Class sm = game.GetClass("SelectorManager", "YgomSystem.UI");
             fUseGamePad = sm.GetField("useGamePadInput").ptr;
             mGetCurrentItem = sm.GetMethod("GetCurrentItem");
-            mGetName = Assembler.GetAssembly("UnityEngine.CoreModule").GetClass("Object", "UnityEngine").GetMethod("GetName");
 
             step = "legacy input";
             IL2Class input = Assembler.GetAssembly("UnityEngine.InputLegacyModule").GetClass("Input", "UnityEngine");
@@ -116,6 +118,7 @@ namespace YgoMasterClient
             analogL2 = GamePadConst(gamePad, "ANALOG_L2");
             analogR2 = GamePadConst(gamePad, "ANALOG_R2");
             buttonL2 = GamePadConst(gamePad, "BUTTON_L2");
+            buttonR3 = GamePadConst(gamePad, "BUTTON_R3");
             buttonR2 = GamePadConst(gamePad, "BUTTON_R2");
             buttonUp = GamePadConst(gamePad, "BUTTON_UP");
             buttonDown = GamePadConst(gamePad, "BUTTON_DOWN");
@@ -129,6 +132,8 @@ namespace YgoMasterClient
             hookGetAnalog = new Hook<Del_GetAnalog>(GetAnalog, mobile.GetMethod("GetAnalog"));
 
             debug = File.Exists(Path.Combine(Program.DataDir, "pad-debug.flag"));
+            step = "nav";
+            PadNav.Init(game, debug);
             initOk = true;
             Console.WriteLine("[ThorPad] controller support on (" + buttonKeys.Count + " buttons)");
         }
@@ -197,46 +202,34 @@ namespace YgoMasterClient
             // State is polled once per frame from Tick (EventSystem.Update); the Input System path is unused.
         }
 
+        // A direction PadNav moved the focus for is hidden from the game until it is released, so the game does
+        // not move again from the new item (same frame or its own auto-repeat). Includes the left stick.
+        static int maskedButton = -1;
+
         static bool GetKey(IntPtr thisPtr, int type, IntPtr method)
         {
             bool v;
-            return held.TryGetValue(type, out v) && v;
+            return type != maskedButton && held.TryGetValue(type, out v) && v;
         }
 
         static bool GetKeyDown(IntPtr thisPtr, int type, IntPtr method)
         {
             bool v;
-            return pressed.TryGetValue(type, out v) && v;
+            return type != maskedButton && pressed.TryGetValue(type, out v) && v;
         }
 
         static float GetAnalog(IntPtr thisPtr, int type, IntPtr method)
         {
             float v;
+            if (maskedButton >= 0 && (type == analogLX || type == analogLY))
+            {
+                return 0;
+            }
             return analog.TryGetValue(type, out v) ? v : 0;
         }
 
-        // SelectionItem: InputCallback up/down/right/leftTransitionFailedCallback at 0xC0..0xD8,
-        // TransitionMode up/down/right/leftMode at 0xE8..0xF4 (Automatic=0, Manual=1, None=2, ...)
-        const int TransitionFailedCallbacks = 0xC0, TransitionModes = 0xE8;
-        const int ModeAutomatic = 0, ModeNone = 2;
-
-        /// <summary>
-        /// The mobile layouts block some directions (Mode None) where the console layouts link items another
-        /// way (e.g. home DUEL/DECK/SOLO/SHOP). Let the selector's geometric search handle those, unless the
-        /// game handles a failed transition itself.
-        /// </summary>
-        static void UnblockDirections(IntPtr item)
-        {
-            int* modes = (int*)((byte*)item + TransitionModes);
-            IntPtr* failed = (IntPtr*)((byte*)item + TransitionFailedCallbacks);
-            for (int i = 0; i < 4; i++)
-            {
-                if (modes[i] == ModeNone && failed[i] == IntPtr.Zero)
-                {
-                    modes[i] = ModeAutomatic;
-                }
-            }
-        }
+        // SelectionItem.TransitionMode up/down/right/left (debug log)
+        const int TransitionModes = 0xE8;
 
         public static void Tick()
         {
@@ -268,14 +261,43 @@ namespace YgoMasterClient
                 {
                     if (debug)
                     {
-                        IL2Object n = mGetName.Invoke(item);
                         int* modes = (int*)((byte*)item + TransitionModes);
-                        Console.WriteLine("[ThorPad] focus " + (n == null ? "?" : new IL2String(n.ptr).ToString()) +
+                        Console.WriteLine("[ThorPad] focus " + PadNav.Describe(item) +
                             " up/down/right/left=" + modes[0] + "/" + modes[1] + "/" + modes[2] + "/" + modes[3]);
                     }
-                    UnblockDirections(item);
                 }
             }
+            dirDown[0] = Pressed(buttonUp); dirDown[1] = Pressed(buttonDown);
+            dirDown[2] = Pressed(buttonRight); dirDown[3] = Pressed(buttonLeft);
+            dirHeld[0] = Held(buttonUp); dirHeld[1] = Held(buttonDown);
+            dirHeld[2] = Held(buttonRight); dirHeld[3] = Held(buttonLeft);
+            if (maskedButton >= 0 && !Held(maskedButton))
+            {
+                maskedButton = -1;
+            }
+            int moved = PadNav.Tick(dirDown, dirHeld, item);
+            if (moved >= 0)
+            {
+                maskedButton = moved == 0 ? buttonUp : moved == 1 ? buttonDown : moved == 2 ? buttonRight : buttonLeft;
+            }
+            if (debug && Pressed(buttonR3))
+            {
+                PadNav.Dump();
+            }
+        }
+
+        static readonly bool[] dirDown = new bool[4], dirHeld = new bool[4];
+
+        static bool Pressed(int type)
+        {
+            bool v;
+            return pressed.TryGetValue(type, out v) && v;
+        }
+
+        static bool Held(int type)
+        {
+            bool v;
+            return held.TryGetValue(type, out v) && v;
         }
     }
 }

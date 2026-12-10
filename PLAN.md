@@ -161,14 +161,30 @@ Controller (managed/YgoMasterClient.Android/Shims/ThorPad.cs, ticked from the Ev
   Select = the other option button; D-pad = arrows. Data/pad-swap-ab.flag swaps accept/back.
 - Sticks: the game's InputManager defines PCPad1_Axis_X/Y (left) and PCPad1_Axis_3/4 (right) for
   joystick 1; the left stick also drives the focus cursor past 0.5. Triggers are buttons on the Thor.
-- Mobile layouts block some directions (TransitionMode None, e.g. home DUEL/DECK/SOLO/SHOP); ThorPad
-  sets those to Automatic when the item has no failed-transition callback.
-- Verified on the Thor: home row, Missions, Duel Starter, a duel (hand focus, Summon/Set menu, zone
+- D-pad navigation (PadNav.cs, 2026-12-10 follow-up after "doesn't move to all of the options"): the
+  mobile prefabs block directions (TransitionMode None), point Manual links at console-only items, split
+  screens into several SelectorClusters the game's search won't cross (home: menu at priority 0, top bar
+  at 2000), and the game's Automatic search jumps around on them (SHOP down -> SOLO). The old
+  None->Automatic trick made that worse. Now, for the focused item, every direction the game doesn't
+  handle itself (no input/transition-failed/selector callbacks, no working Manual link) is set to None
+  and moved by PadNav: nearest usable RectSelectionItem that way by viewPoints (half-res px, y up),
+  across all activated clusters; entering another selector prefers its preSelectedItem (settings: back
+  to the active category). The direction is then hidden from the game until released (no double move);
+  with no target the press still reaches the game (slider/toggle key callbacks). Game-handled presses get
+  a 2-frame "did focus move?" fallback. Stale focus (destroyed item from the last screen) is left to
+  the game. Behaviour.isActiveAndEnabled is inlined in this build: called via the _Injected binding.
+- Verified on the Thor (after PadNav): every home item incl. player/banner/mission/gem/menu/Ranked Duel
+  shortcut, ☰ menu, Game Settings (categories <-> options), Duel Starter list scroll, Solo portal,
+  Stories, chapter map, Shop tabs/side list/products, deck list, Deck Menu dialog (focus stays inside),
+  deck editor grid, Missions, Profile buttons (blocked before), left stick. Earlier: Missions, a duel (hand focus, Summon/Set menu, zone
   select, □ phase menu, end turn, opponent turn, Select = settings, surrender, results), deck editor
   card detail, exit dialog. Touch keeps working alongside. Glyphs stay PlayStation-style (positional,
   so they match the Thor's buttons by position).
-- Known gaps: home Mission banner -> down doesn't reach DUEL (geometric search); no Xbox glyphs.
-- Data/pad-debug.flag logs every focus change ("[ThorPad] focus <item> up/down/right/left=<modes>").
+- Known gaps: no Xbox glyphs; buttons the console UI puts on shortcuts (Play, filters, Receive All,
+  Public Deck Search...) are reached by their prompt button, not by focus; offline Gem store fails to
+  load products (YgoMaster, not the pad).
+- Data/pad-debug.flag logs every focus change ("[ThorPad] focus <item>@x,y up/down/right/left=<modes>")
+  and PadNav moves ("[PadNav] own right A@x,y -> B@x,y"); R3 dumps all clusters/selectors/items.
 
 Duel Companion (companion/, plain-Java APK dev.renae.duelcompanion, build: companion/build.sh):
 - Game side (Shims/CardFeed.cs): hooks YgomGame.Card.Content GetDesc / GetDescWithoutPendulum /
