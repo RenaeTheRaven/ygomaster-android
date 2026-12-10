@@ -17,10 +17,11 @@ def strip(text):
             j = text.find('*/', i + 2); i = n if j < 0 else j + 2; continue
         out.append(c); i += 1
     s = ''.join(out)
+    s = re.sub(r',(\s*,)+', ',', s)  # empty list elements (", ,"), accepted by YgoMaster's MiniJSON
     return re.sub(r',(\s*[}\]])', r'\1', s)
 
 def loads(text):
-    return json.loads(strip(text.lstrip('﻿')))
+    return json.loads(strip(text.lstrip('﻿')), strict=False)
 
 def load(path):
     with open(path, encoding='utf-8-sig') as f:

@@ -130,10 +130,29 @@ created for Android ... different hooks and a different hooking library").
 - TCG campaign duels need a 40-card deck of your own: buy LOB packs (or clear Tutorial/Training
   gates for gems) and build one. That is the fork's intended start.
 - Known gap: Duel Starter "Load deck from File/Folder" uses WinForms dialogs (shim returns Cancel).
+  Fixed in Milestone 5.
+
+## Milestone 5 (2026-12-10): Duel Starter deck browser
+- DuelStarter.cs (ANDROID): "Load deck from" File / Folder open an in-game action-sheet browser
+  (AndroidDeckBrowser) rooted at Data/Players/Local/Decks: subfolders, [..] Up (stops at Data),
+  paging (40 per page), .json/.ydk files; Folder mode adds "> Use this folder (N decks)".
+- Crash fixed on the way: every il2cpp -> managed callback (DelegateHelper: action sheets, UnityAction
+  buttons) aborted with "Cannot transition thread ... from STATE_BLOCKING with DO_BLOCKING" at its
+  first P/Invoke, because upstream gives il2cpp the raw JIT code pointer and Mono coop suspend
+  never enters managed mode. Shims/NativeCallable.cs makes a native-callable wrapper
+  (Marshal.GetFunctionPointerForDelegate on an emitted non-generic delegate type per signature) and
+  DelegateHelper uses it under ANDROID.
+- Verified on the Thor: Deck1 from "Test YDK deck.ydk" (YdkHelper), Deck2 from
+  StructureDecks/Structure 1120002.json, duel started; Folder mode Deck1 = Random (StructureDecks),
+  duel started with a deck from that folder. No crashes.
+- merge-tcg.py no longer deletes v1.81 Regulation.d / SoloMovies (only StructureDecks, which TCG
+  removes on purpose); jsonc.py tolerates the TCG files' empty list elements.
+- Decks go in /sdcard/Android/data/jp.konami.masterduel/files/YgoMaster/Data/Players/Local/Decks
+  (tested by pushing to /data/local/tmp and copying with su, keeping the folder's owner and
+  SELinux label; plain adb push into Android/data is not tried).
 
 ## Next
-1. Android picker for Duel Starter File/Folder decks (list Data/Decks/*.json|*.ydk in an in-game
-   action sheet instead of OpenFileDialog), also YDKe clipboard via Android ClipboardManager.
+1. YDKe clipboard import/export via Android ClipboardManager (Duel Starter + deck editor).
 2. Custom home background: retry CustomBackground.Init once BGManager exists.
 3. Android equivalents for the 4 failing PC types if anything depends on them (billing UI, storage IO).
 

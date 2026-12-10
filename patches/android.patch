@@ -72,6 +72,273 @@ index 61536b0..61a722a 100644
              IntPtr rootBack = GameObject.FindGameObjectByName(bgManagerRoot.GetValue(instance.ptr).ptr, "RootBack");
              return instance != null ? GameObject.GetChildren(rootBack) : new List<IntPtr>();
          }
+diff --git a/YgoMasterClient/DelegateHelper.cs b/YgoMasterClient/DelegateHelper.cs
+index 20776b5..3257063 100644
+--- a/YgoMasterClient/DelegateHelper.cs
++++ b/YgoMasterClient/DelegateHelper.cs
+@@ -61,9 +61,9 @@ namespace UnityEngine.Events
+                 // Il2CppDelegate / System.Delegate
+                 // https://github.com/knah/Il2CppAssemblyUnhollower/commit/c10c9994b07851e21b242e1cf9b6488d9aaacd1e // U2021.2.0+ info
+                 var runtimeStaticMethod = Marshal.AllocHGlobal(8);
+-                *(IntPtr*)runtimeStaticMethod = function.Method.MethodHandle.GetFunctionPointer();
+-                *((IntPtr*)obj + 2) = function.Method.MethodHandle.GetFunctionPointer();//method_ptr
+-                *((IntPtr*)obj + 3) = function.Method.MethodHandle.GetFunctionPointer();//invoke_impl //required U2021.2.0+
++                *(IntPtr*)runtimeStaticMethod = FunctionPointer(function);
++                *((IntPtr*)obj + 2) = FunctionPointer(function);//method_ptr
++                *((IntPtr*)obj + 3) = FunctionPointer(function);//invoke_impl //required U2021.2.0+
+                 *((IntPtr*)obj + 4) = IntPtr.Zero;//m_target
+                 *((IntPtr*)obj + 5) = runtimeStaticMethod;//method
+                 //*((IntPtr*)obj + 8) = runtimeStaticMethod;//method_code //required? U2021.2.0+
+@@ -75,7 +75,7 @@ namespace UnityEngine.Events
+             var runtimeMethod = Marshal.AllocHGlobal(80);
+             Marshal.Copy(new byte[80], 0, runtimeMethod, 80);
+             //methodPtr
+-            *((IntPtr*)runtimeMethod) = function.Method.MethodHandle.GetFunctionPointer();
++            *((IntPtr*)runtimeMethod) = FunctionPointer(function);
+             byte paramCount = 0;
+             var paramInfo = function.Method.GetParameters();
+             if (paramInfo != null && paramInfo.Length > 0)
+@@ -89,7 +89,7 @@ namespace UnityEngine.Events
+             *((byte*)runtimeMethod + 74) = 0xFF;
+             *((byte*)runtimeMethod + 73) = 0xFF;
+ 
+-            *((IntPtr*)obj + 2) = function.Method.MethodHandle.GetFunctionPointer();
++            *((IntPtr*)obj + 2) = FunctionPointer(function);
+             *((IntPtr*)obj + 4) = obj;
+             *((IntPtr*)obj + 5) = runtimeMethod;
+             *((IntPtr*)obj + 7) = GCHandle.ToIntPtr(handle1);
+@@ -97,6 +97,15 @@ namespace UnityEngine.Events
+             return obj;
+         }
+ 
++        static IntPtr FunctionPointer(Delegate function)
++        {
++#if ANDROID
++            return YgoMasterClient.NativeCallable.Get(function);// see Shims/NativeCallable.cs (Mono coop)
++#else
++            return function.Method.MethodHandle.GetFunctionPointer();
++#endif
++        }
++
+         public static IL2Class Instance_Class = Assembler.GetAssembly("UnityEngine.CoreModule").GetClass("UnityAction", "UnityEngine.Events");
+         public static IL2Class ActionClass = typeof(Action).GetClass();
+     }
+diff --git a/YgoMasterClient/DuelStarter.cs b/YgoMasterClient/DuelStarter.cs
+index 579dae7..700ae20 100644
+--- a/YgoMasterClient/DuelStarter.cs
++++ b/YgoMasterClient/DuelStarter.cs
+@@ -1760,6 +1760,14 @@ namespace YgomGame.Room
+                                         });
+                                 }
+                                 break;
++#if ANDROID
++                            case 1:// File
++                                AndroidDeckBrowser.Open(buttonPtr, deck, false, null);
++                                break;
++                            case 2:// Folder (random deck)
++                                AndroidDeckBrowser.Open(buttonPtr, deck, true, deck.IsRandomDeckPath ? deck.File : null);
++                                break;
++#else
+                             case 1:// File
+                                 {
+                                     OpenFileDialog ofd = new OpenFileDialog();
+@@ -1827,6 +1835,7 @@ namespace YgomGame.Room
+                                     }
+                                 }
+                                 break;
++#endif
+                         }
+                         return true;
+                     }
+@@ -1904,6 +1913,188 @@ namespace YgomGame.Room
+                 UpdateData();
+             }
+ 
++#if ANDROID
++            /// <summary>
++            /// Android replacement for the WinForms file/folder dialogs: browse Data/ with in-game action sheets.
++            /// Starts in Players/Local/Decks. File mode loads a .json/.ydk deck, folder mode picks a random-deck folder.
++            /// </summary>
++            static class AndroidDeckBrowser
++            {
++                const int PageSize = 40;
++                const string UseFolder = "> Use this folder";
++                const string Up = "[..] Up";
++                const string PrevPage = "< Previous page";
++                const string NextPage = "Next page >";
++
++                static IntPtr button;
++                static DeckInfo targetDeck;
++                static bool folderMode;
++                static string dir;
++                static int page;
++                static List<KeyValuePair<string, string>> entries = new List<KeyValuePair<string, string>>();// label, path/action
++
++                static string Root { get { return Path.GetFullPath(Program.DataDir); } }
++
++                public static void Open(IntPtr buttonPtr, DeckInfo deck, bool folder, string startDir)
++                {
++                    button = buttonPtr;
++                    targetDeck = deck;
++                    folderMode = folder;
++                    string decksDir = Path.Combine(Program.LocalPlayerSaveDataDir, "Decks");
++                    Utils.TryCreateDirectory(decksDir);
++                    dir = !string.IsNullOrEmpty(startDir) && Directory.Exists(startDir) ? startDir : decksDir;
++                    page = 0;
++                    Show();
++                }
++
++                static bool IsDeckFile(string path)
++                {
++                    string ext = Path.GetExtension(path).ToLowerInvariant();
++                    return ext == ".json" || ext == ".ydk";
++                }
++
++                static void Show()
++                {
++                    List<KeyValuePair<string, string>> all = new List<KeyValuePair<string, string>>();
++                    try
++                    {
++                        foreach (string sub in Directory.GetDirectories(dir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
++                        {
++                            all.Add(new KeyValuePair<string, string>("[" + Path.GetFileName(sub) + "]", sub));
++                        }
++                        if (!folderMode)
++                        {
++                            foreach (string file in Directory.GetFiles(dir).Where(IsDeckFile).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
++                            {
++                                all.Add(new KeyValuePair<string, string>(Path.GetFileNameWithoutExtension(file), file));
++                            }
++                        }
++                    }
++                    catch (Exception e)
++                    {
++                        Console.WriteLine("[Android] deck browser: " + e.Message);
++                    }
++
++                    int pages = Math.Max(1, (all.Count + PageSize - 1) / PageSize);
++                    page = Math.Max(0, Math.Min(page, pages - 1));
++                    entries.Clear();
++                    if (folderMode)
++                    {
++                        int count = 0;
++                        try { count = Directory.GetFiles(dir).Count(IsDeckFile); } catch { }
++                        entries.Add(new KeyValuePair<string, string>(UseFolder + " (" + count + " decks)", UseFolder));
++                    }
++                    if (!string.Equals(Path.GetFullPath(dir).TrimEnd('/'), Root.TrimEnd('/'), StringComparison.Ordinal))
++                    {
++                        entries.Add(new KeyValuePair<string, string>(Up, Up));
++                    }
++                    if (page > 0)
++                    {
++                        entries.Add(new KeyValuePair<string, string>(PrevPage, PrevPage));
++                    }
++                    entries.AddRange(all.Skip(page * PageSize).Take(PageSize));
++                    if (page < pages - 1)
++                    {
++                        entries.Add(new KeyValuePair<string, string>(NextPage + " (" + (page + 2) + "/" + pages + ")", NextPage));
++                    }
++
++                    string rel = Path.GetFullPath(dir).Substring(Math.Min(Root.Length, Path.GetFullPath(dir).Length)).TrimStart('/');
++                    string title = (string.IsNullOrEmpty(rel) ? "Data" : rel) + (entries.Count == 0 ? " (empty)" : "");
++                    if (entries.Count == 0)
++                    {
++                        entries.Add(new KeyValuePair<string, string>(Up, Up));
++                    }
++                    YgomGame.Menu.ActionSheetViewController.Open(title, entries.Select(x => x.Key).ToArray(), OnClickCallback);
++                }
++
++                static Action<IntPtr, int> OnClickCallback = OnClick;
++                static void OnClick(IntPtr ctx, int index)
++                {
++                    if (index < 0 || index >= entries.Count)
++                    {
++                        return;
++                    }
++                    string value = entries[index].Value;
++                    if (value == UseFolder)
++                    {
++                        targetDeck.Clear();
++                        targetDeck.File = new DirectoryInfo(dir).FullName;
++                        Finish();
++                        return;
++                    }
++                    if (value == Up)
++                    {
++                        dir = Path.GetDirectoryName(Path.GetFullPath(dir).TrimEnd('/'));
++                        if (dir == null || !Path.GetFullPath(dir).StartsWith(Root, StringComparison.Ordinal))
++                        {
++                            dir = Root;
++                        }
++                        page = 0;
++                    }
++                    else if (value == PrevPage)
++                    {
++                        page--;
++                    }
++                    else if (value == NextPage)
++                    {
++                        page++;
++                    }
++                    else if (Directory.Exists(value))
++                    {
++                        dir = value;
++                        page = 0;
++                    }
++                    else if (File.Exists(value))
++                    {
++                        LoadFile(value);
++                        return;
++                    }
++                    ReopenLater();
++                }
++
++                // The sheet that called us is still closing; opening the next one right away is unreliable
++                static void ReopenLater()
++                {
++                    DateTime when = DateTime.UtcNow.AddMilliseconds(350);
++                    Action tick = null;
++                    tick = () =>
++                    {
++                        if (DateTime.UtcNow < when) Win32Hooks.Invoke(tick);
++                        else Show();
++                    };
++                    Win32Hooks.Invoke(tick);
++                }
++
++                static void LoadFile(string path)
++                {
++                    try
++                    {
++                        targetDeck.Clear();
++                        targetDeck.File = path;
++                        if (Path.GetExtension(path).ToLowerInvariant() == ".ydk")
++                        {
++                            YdkHelper.LoadDeck(targetDeck);
++                        }
++                        else
++                        {
++                            targetDeck.FromDictionaryEx(MiniJSON.Json.DeserializeStripped(File.ReadAllText(path)) as Dictionary<string, object>);
++                        }
++                    }
++                    catch (Exception e)
++                    {
++                        Console.WriteLine("Load deck failed '" + path + "' exception: " + e);
++                    }
++                    Finish();
++                }
++
++                static void Finish()
++                {
++                    duelSettingsManager.UpdateDeckName(button, targetDeck);
++                    UpdateData();
++                }
++            }
++#endif
++
+             void UpdateDeckName(IntPtr buttonPtr, DeckInfo deck)
+             {
+                 buttonStringInfoCurrentValue.GetSetMethod().Invoke(buttonPtr, new IntPtr[] { new IL2String(GetDeckName(deck)).ptr });
 diff --git a/YgoMasterClient/Program.cs b/YgoMasterClient/Program.cs
 index 9560baf..6b639ff 100644
 --- a/YgoMasterClient/Program.cs

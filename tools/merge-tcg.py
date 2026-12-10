@@ -18,6 +18,9 @@ import jsonc
 up, tcg, out = sys.argv[1:4]
 TCG_WHOLE = ['Solo.json', 'SoloDuels', 'SoloMovies', 'StructureDecks', 'Shop.json', 'ShopPackOdds.json',
              'Regulation.json', 'RegulationInfo.json', 'RegulationIcon.json', 'CustomDuel.json', 'Regulation.d']
+# Missing from TCG on purpose (the fork deleted every Master Duel structure deck). Anything else the
+# older fork lacks (Regulation.d Goat/Edison formats, SoloMovies for the official gates) is kept from v1.81.
+TCG_REMOVED = ['StructureDecks']
 SETTINGS_KEYS = ['Craft', 'DefaultItems', 'DisableBanList', 'DuelRewards', 'DuelRoomRewards', 'ProgressiveCardList',
                  'ProgressiveCardRarities', 'SoloRewardsInDuelResult', 'SoloShowGateClearForAllSecretPacks']
 CLIENT_KEYS = ['CustomBackgroundEnabled', 'SoloRemoveDuelTutorials']
@@ -40,7 +43,7 @@ for name in TCG_WHOLE:
     src = os.path.join(tcg, name)
     if os.path.exists(src):
         copy(src, os.path.join(out, name))
-    elif os.path.exists(os.path.join(out, name)):
+    elif name in TCG_REMOVED and os.path.exists(os.path.join(out, name)):
         p = os.path.join(out, name)
         shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
 
