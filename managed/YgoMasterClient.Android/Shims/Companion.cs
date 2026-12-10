@@ -20,10 +20,17 @@ namespace YgoMasterClient
         [DllImport("ygomaster")] static extern int ygom_companion_start([MarshalAs(UnmanagedType.LPUTF8Str)] string dexPath);
         [DllImport("ygomaster")] static extern void ygom_companion_post(byte[] utf8, int len);
         [DllImport("ygomaster")] static extern int ygom_companion_take_request();
+        [DllImport("ygomaster")] static extern int ygom_companion_active();
 
         static bool initDone;
         public static bool Enabled { get; private set; }
         static volatile bool started;
+
+        /// <summary>
+        /// True while the companion is actually on a second screen. Single-screen devices never get one, so the
+        /// feeds stay idle there (no card lookups, art encoding or duel polling). Updated once per frame.
+        /// </summary>
+        public static bool Active { get; private set; }
 
         static readonly object sendLock = new object();
         static readonly Queue<string> pending = new Queue<string>();
@@ -67,7 +74,7 @@ namespace YgoMasterClient
                 {
                     sticky[stickyKey] = line;
                 }
-                if (started)
+                if (started && Active)
                 {
                     pending.Enqueue(line);
                     while (pending.Count > 64)
@@ -77,6 +84,30 @@ namespace YgoMasterClient
                 }
             }
             wake.Set();
+        }
+
+        /// <summary>Once per frame (from CardFeed.Tick): refreshes Active; a screen that just appeared gets the current state.</summary>
+        public static bool Update()
+        {
+            bool now = Enabled && started && ygom_companion_active() != 0;
+            if (now && !Active)
+            {
+                Console.WriteLine("[Companion] second screen active");
+                lock (sendLock)
+                {
+                    foreach (string line in sticky.Values)
+                    {
+                        pending.Enqueue(line);
+                    }
+                }
+                wake.Set();
+            }
+            else if (!now && Active)
+            {
+                Console.WriteLine("[Companion] second screen gone, idle");
+            }
+            Active = now;
+            return now;
         }
 
         public static void Forget(string stickyKey)
@@ -106,10 +137,6 @@ namespace YgoMasterClient
                         {
                             started = true;
                             pending.Clear();
-                            foreach (string line in sticky.Values)
-                            {
-                                pending.Enqueue(line);
-                            }
                         }
                         Console.WriteLine("[Companion] on");
                         break;

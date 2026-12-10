@@ -26,6 +26,8 @@ import java.nio.charset.StandardCharsets;
  */
 public final class Companion {
     static final String TAG = "DuelCompanion";
+    /** Test switch: behave as on a single-screen device. */
+    static final boolean FORCE_SINGLE_SCREEN = false;
 
     static Handler main;
     static Activity activity;
@@ -92,6 +94,17 @@ public final class Companion {
     /** A card the player tapped; the game answers with a "card" line. */
     static native void nativeRequest(int cardId);
 
+    /** Tells the game whether the companion is on a second screen (if not, the game skips all companion work). */
+    static native void nativeSetActive(boolean active);
+
+    static void setActive(boolean on) {
+        try {
+            nativeSetActive(on);
+        } catch (Throwable t) {
+            Log.w(TAG, "setActive", t);
+        }
+    }
+
     static void deliver(JSONObject msg, Bitmap art) {
         if (view == null) {
             backlog.add(new Object[]{msg, art});
@@ -118,18 +131,21 @@ public final class Companion {
     static void attach() {
         if (host != null || activity == null || activity.isFinishing()) return;
         Display d = findDisplay(activity);
-        if (d == null) {
-            Log.i(TAG, "no second display");
+        if (d == null || FORCE_SINGLE_SCREEN) {
+            Log.i(TAG, "single screen: companion stays off (shows up if a second screen appears)");
+            setActive(false);
             return;
         }
         try {
             host = new Host(activity, d);
             host.show();
             Log.i(TAG, "showing on display " + d.getDisplayId());
+            setActive(true);
         } catch (Exception e) {
             Log.e(TAG, "can't show on display " + d.getDisplayId(), e);
             host = null;
             view = null;
+            setActive(false);
         }
     }
 
@@ -142,6 +158,7 @@ public final class Companion {
         }
         host = null;
         view = null;
+        setActive(false);
     }
 
     static final class Host extends Presentation {
@@ -174,6 +191,7 @@ public final class Companion {
             super.onDisplayRemoved();
             host = null;
             view = null;
+            setActive(false);
         }
     }
 }

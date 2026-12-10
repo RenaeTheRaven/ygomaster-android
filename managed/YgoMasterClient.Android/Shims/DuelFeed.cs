@@ -91,6 +91,10 @@ namespace YgoMasterClient
             {
                 return; // simulated by the CPU, not happening
             }
+            if (!Companion.Active)
+            {
+                return;
+            }
             dirty = true;
             if (debug || id == (int)DuelViewType.BattleAttack || id == (int)DuelViewType.ChainSet
                 || id == (int)DuelViewType.CutinActivate || id == (int)DuelViewType.DuelEnd)
@@ -114,6 +118,13 @@ namespace YgoMasterClient
             }
             if (!initOk)
             {
+                return;
+            }
+            if (!Companion.Active)
+            {
+                // no second screen (single-screen device, or it went away): don't touch the engine.
+                // If a screen appears mid-duel, Begin() takes a fresh snapshot.
+                active = false;
                 return;
             }
             try

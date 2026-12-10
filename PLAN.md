@@ -200,6 +200,12 @@ Duel Companion (companion/, in-game since 2026-12-10; the separate APK was retir
   "card"/"art"/"duel" lines replayed on start); Shims/CardFeed.cs (GetDesc* hooks as before, plus
   tapped-card requests and a cached Name(id)); Shims/DuelFeed.cs (below). Data/companion-off.flag turns
   it all off.
+- Optional / single-screen safe: the companion only runs while there is a second (presentation)
+  display. Java reports it through Companion.nativeSetActive -> ygom_companion_active(); Companion.Update()
+  (once per frame) gates CardFeed and DuelFeed, so single-screen devices do no card lookups, art
+  encoding, JSON or engine polling (verified with Companion.FORCE_SINGLE_SCREEN = true: duel runs, 0 feed
+  activity, nothing on the second screen). A screen that appears later (hotplug) gets the current card,
+  and DuelFeed re-snapshots mid-duel. Note: any presentation display counts, e.g. an external monitor.
 - CardFeed: hooks YgomGame.Card.Content GetDesc / GetDescWithoutPendulum /
   GetDescWithoutPendulumForCardInfo to note the card id; next frame looks up name, texts, frame,
   attribute, type/kind, level/rank/link, ATK/DEF, scale; after 15 frames on a card it sends the art

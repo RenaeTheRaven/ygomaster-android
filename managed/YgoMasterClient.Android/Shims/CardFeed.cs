@@ -114,9 +114,9 @@ namespace YgoMasterClient
                 try { Init(); }
                 catch (Exception e) { Console.WriteLine("[CardFeed] init failed: " + e); }
             }
-            if (!initOk)
+            if (!initOk || !Companion.Update())
             {
-                return;
+                return; // no second screen: nothing to show, so no lookups
             }
             int req = Companion.TakeRequest();
             if (req > 0)

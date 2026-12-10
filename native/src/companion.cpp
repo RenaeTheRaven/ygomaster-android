@@ -22,7 +22,10 @@ static std::mutex g_lock;
 static pthread_key_t g_detachKey;
 static std::atomic<int> g_request{0};  // card id tapped in the companion
 
+static std::atomic<int> g_active{0};   // companion currently shown on a second screen
+
 static void JNICALL nativeRequest(JNIEnv *, jclass, jint cardId) { g_request.store(cardId); }
+static void JNICALL nativeSetActive(JNIEnv *, jclass, jboolean on) { g_active.store(on ? 1 : 0); }
 
 static void detachThread(void *) {
     if (g_vm) g_vm->DetachCurrentThread();
@@ -117,8 +120,9 @@ EXPORT int ygom_companion_start(const char *dexPath) {
         jmethodID start = e->GetStaticMethodID(comp, "start", "(Landroid/app/Activity;)V");
         jmethodID post = e->GetStaticMethodID(comp, "post", "([B)V");
         if (!check(e, "Companion methods")) break;
-        JNINativeMethod natives[] = {{"nativeRequest", "(I)V", (void *)nativeRequest}};
-        e->RegisterNatives(comp, natives, 1);
+        JNINativeMethod natives[] = {{"nativeRequest", "(I)V", (void *)nativeRequest},
+                                     {"nativeSetActive", "(Z)V", (void *)nativeSetActive}};
+        e->RegisterNatives(comp, natives, 2);
         if (!check(e, "RegisterNatives")) break;
         e->CallStaticVoidMethod(comp, start, activity);
         if (!check(e, "Companion.start")) break;
@@ -143,6 +147,9 @@ EXPORT void ygom_companion_post(const char *utf8, int len) {
     check(e, "Companion.post");
     e->DeleteLocalRef(a);
 }
+
+/** 1 while the companion is on a second screen; single-screen devices stay 0 and the feeds idle. */
+EXPORT int ygom_companion_active() { return g_active.load(); }
 
 /** The card id last tapped in the companion (0 = none); clears it. */
 EXPORT int ygom_companion_take_request() { return g_request.exchange(0); }
