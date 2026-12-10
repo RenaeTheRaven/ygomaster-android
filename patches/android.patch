@@ -1,5 +1,5 @@
 diff --git a/YgoMasterClient/AssetHelper.cs b/YgoMasterClient/AssetHelper.cs
-index d168c82..1859474 100644
+index d168c82..1c3e540 100644
 --- a/YgoMasterClient/AssetHelper.cs
 +++ b/YgoMasterClient/AssetHelper.cs
 @@ -467,10 +467,18 @@ namespace YgoMasterClient
@@ -57,6 +57,67 @@ index d168c82..1859474 100644
          public static void Init()
          {
              methodAddQuitting.Invoke(new IntPtr[] { UnityEngine.Events._UnityAction.CreateAction(OnQuitting) });
+@@ -504,8 +533,24 @@ namespace YgoMasterClient
+         // Load a texture / sprite https://forum.unity.com/threads/generating-sprites-dynamically-from-png-or-jpeg-files-in-c.343735
+         // Save a texture https://github.com/sinai-dev/UniverseLib/blob/6e1654b9bc822cde06d3a845182e86e861878d14/src/Runtime/TextureHelper.cs#L100-L151
+ 
+-        static byte[] TextureToPNG(IntPtr texture)
++        /// <summary>JPEG bytes of any texture (readable or not), straight from ImageConversion.EncodeToJPG.</summary>
++        public static byte[] TextureToJPG(IntPtr texture)
++        {
++            return TextureToPNG(texture, true);
++        }
++        static IL2Method methodObjectDestroy;
++
++        /// <summary>An asset the resource manager already holds, without loading it.</summary>
++        public static IntPtr GetLoadedAsset(string path)
+         {
++            IntPtr mgr = fieldResourceManagerInstance.GetValue().ptr;
++            IL2Object result = methodGetAsset.Invoke(mgr, new IntPtr[] { new IL2String(path).ptr, IntPtr.Zero });
++            return result != null ? result.ptr : IntPtr.Zero;
++        }
++
++        static byte[] TextureToPNG(IntPtr texture, bool rawJpg = false)
++        {
++            IntPtr tempTexture = IntPtr.Zero;
+             bool swappedActiveRenderTexture = false;
+             IL2Object origRenderTexture = null;
+             try
+@@ -550,6 +595,7 @@ namespace YgoMasterClient
+                     methodApply.Invoke(newTexture, new IntPtr[] { new IntPtr(&updateMipmaps), new IntPtr(&makeNoLongerReadable) });
+                     methodSetFilterMode.Invoke(newTexture, new IntPtr[] { new IntPtr(&origFilter) });
+                     texture = newTexture;
++                    tempTexture = newTexture;
+ 
+                     methodReleaseTemporary.Invoke(new IntPtr[] { rt.ptr });
+                 }
+@@ -558,6 +604,10 @@ namespace YgoMasterClient
+                 if (textureData != null)
+                 {
+                     byte[] buffer = new IL2Array<byte>(textureData.ptr).ToByteArray();
++                    if (rawJpg)
++                    {
++                        return buffer.Length > 0 ? buffer : null;
++                    }
+                     if (buffer.Length > 0)
+                     {
+                         using (MemoryStream inMs = new MemoryStream(buffer))
+@@ -579,6 +629,15 @@ namespace YgoMasterClient
+                 {
+                     methodSetActive.Invoke(new IntPtr[] { origRenderTexture != null ? origRenderTexture.ptr : IntPtr.Zero });
+                 }
++                if (rawJpg && tempTexture != IntPtr.Zero)
++                {
++                    if (methodObjectDestroy == null)
++                    {
++                        methodObjectDestroy = Assembler.GetAssembly("UnityEngine.CoreModule").GetClass("Object").GetMethod("Destroy", x => x.GetParameters().Length == 2);
++                    }
++                    float delay = 0;
++                    methodObjectDestroy.Invoke(new IntPtr[] { tempTexture, new IntPtr(&delay) });
++                }
+             }
+             return null;
+         }
 diff --git a/YgoMasterClient/CustomBackground.cs b/YgoMasterClient/CustomBackground.cs
 index 61536b0..61a722a 100644
 --- a/YgoMasterClient/CustomBackground.cs
@@ -340,7 +401,7 @@ index 579dae7..700ae20 100644
              {
                  buttonStringInfoCurrentValue.GetSetMethod().Invoke(buttonPtr, new IntPtr[] { new IL2String(GetDeckName(deck)).ptr });
 diff --git a/YgoMasterClient/Program.cs b/YgoMasterClient/Program.cs
-index 9560baf..6b639ff 100644
+index 9560baf..5eb80ab 100644
 --- a/YgoMasterClient/Program.cs
 +++ b/YgoMasterClient/Program.cs
 @@ -378,7 +378,20 @@ namespace YgoMasterClient
@@ -364,7 +425,7 @@ index 9560baf..6b639ff 100644
                  }
                  PInvoke.WL_EnableAllHooks(true);
  
-@@ -418,8 +431,14 @@ namespace YgoMasterClient
+@@ -418,8 +431,15 @@ namespace YgoMasterClient
                      }
  
                      YgomSystem.Utility.TextData.LoadCustomTextData();
@@ -372,6 +433,7 @@ index 9560baf..6b639ff 100644
 +                    // One failing init must not skip the others (AssetHelper.Init loads the solo gate data)
 +                    try { CustomBackground.Init(); } catch (Exception e) { Console.WriteLine("[Android] CustomBackground.Init: " + e); }
 +                    try { AssetHelper.Init(); } catch (Exception e) { Console.WriteLine("[Android] AssetHelper.Init: " + e); }
++                    try { Il2CppDump.RunIfRequested(); } catch (Exception e) { Console.WriteLine("[Android] Il2CppDump: " + e); }
 +#else
                      CustomBackground.Init();
                      AssetHelper.Init();
@@ -379,7 +441,7 @@ index 9560baf..6b639ff 100644
                  });
  
                  if (ClientSettings.ShowConsole)
-@@ -522,6 +541,28 @@ unsafe static class Win32Hooks
+@@ -522,6 +542,30 @@ unsafe static class Win32Hooks
  
      static Win32Hooks()
      {
@@ -399,6 +461,8 @@ index 9560baf..6b639ff 100644
 +    static void EventSystemUpdate(IntPtr thisPtr)
 +    {
 +        HandleActions();
++        try { YgoMasterClient.ThorPad.Tick(); } catch (Exception e) { Console.WriteLine("[ThorPad] " + e.Message); }
++        try { YgoMasterClient.CardFeed.Tick(); } catch (Exception e) { Console.WriteLine("[CardFeed] " + e.Message); }
 +        hookEventSystemUpdate.Original(thisPtr);
 +    }
 +

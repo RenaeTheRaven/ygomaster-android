@@ -151,8 +151,49 @@ created for Android ... different hooks and a different hooking library").
   (tested by pushing to /data/local/tmp and copying with su, keeping the folder's owner and
   SELinux label; plain adb push into Android/data is not tried).
 
+## Milestone 6 (2026-12-10): Thor controller support + Duel Companion (bottom screen)
+Controller (managed/YgoMasterClient.Android/Shims/ThorPad.cs, ticked from the EventSystem.Update hook):
+- Master Duel's console UI (SelectorManager: focus cursor, D-pad navigation, button prompts) ships in
+  the Android build but is off. ThorPad sets SelectorManager.useGamePadInput every frame (its static
+  ctor resets it) and hooks GamePad_Mobile UpdateFrame/GetKey/GetKeyDown/GetAnalog to read Unity's
+  legacy Input (the Input System has 0 devices on Android). Positional mapping: bottom = accept
+  (FUNC_DECISION), right = back (FUNC_CANCEL), left = □, top = △, L1/R1/L2/R2/L3/R3, Start = OPTIONS,
+  Select = the other option button; D-pad = arrows. Data/pad-swap-ab.flag swaps accept/back.
+- Sticks: the game's InputManager defines PCPad1_Axis_X/Y (left) and PCPad1_Axis_3/4 (right) for
+  joystick 1; the left stick also drives the focus cursor past 0.5. Triggers are buttons on the Thor.
+- Mobile layouts block some directions (TransitionMode None, e.g. home DUEL/DECK/SOLO/SHOP); ThorPad
+  sets those to Automatic when the item has no failed-transition callback.
+- Verified on the Thor: home row, Missions, Duel Starter, a duel (hand focus, Summon/Set menu, zone
+  select, □ phase menu, end turn, opponent turn, Select = settings, surrender, results), deck editor
+  card detail, exit dialog. Touch keeps working alongside. Glyphs stay PlayStation-style (positional,
+  so they match the Thor's buttons by position).
+- Known gaps: home Mission banner -> down doesn't reach DUEL (geometric search); no Xbox glyphs.
+- Data/pad-debug.flag logs every focus change ("[ThorPad] focus <item> up/down/right/left=<modes>").
+
+Duel Companion (companion/, plain-Java APK dev.renae.duelcompanion, build: companion/build.sh):
+- Game side (Shims/CardFeed.cs): hooks YgomGame.Card.Content GetDesc / GetDescWithoutPendulum /
+  GetDescWithoutPendulumForCardInfo (every card text panel asks for one) to note the card id; on the
+  next frame looks up name, texts, frame, attribute, type/kind, level/rank/link, ATK/DEF, scale and
+  sends a JSON line to 127.0.0.1:47290. After 15 frames on the same card it loads
+  Card/Images/Illust/{tcg,ocg}/<id> (unloads it again if the game hadn't loaded it), encodes it with
+  AssetHelper.TextureToJPG (new; destroys its temp texture) and sends it base64. 48-card art cache.
+  Data/companion-off.flag turns the feed off.
+- Companion: foreground service listening on 127.0.0.1:47290; while the game is connected it shows a
+  NOT_FOCUSABLE TYPE_APPLICATION_OVERLAY window on the presentation display (Thor bottom screen,
+  display 4, 1240x1080), so the game keeps pad focus; removed 2 s after the game disconnects. Shows a
+  drawn card face (frame colour, attribute, level stars, real art), the full text, and a strip of
+  recent cards (tap to recall; only cards that stayed 0.4 s). ✕ or the notification hides it.
+  Restarts on boot / app update if enabled. Install: adb install, open "Duel Companion", allow
+  "display over other apps", Start.
+- Verified on the Thor: Duel Starter, duel hand (monsters, spells, traps), deck editor detail with
+  arrows; chip taps don't move the game's focus.
+- Il2CppDump.cs (research aid): Data/dump-il2cpp.flag -> Data/il2cpp-dump.txt (classes, fields with
+  offsets, methods with absolute addresses), flag deleted after.
+
 ## Next
 1. YDKe clipboard import/export via Android ClipboardManager (Duel Starter + deck editor).
+1b. Companion ideas: live duel values (current ATK/DEF from CardInfoData), duel log / chain view,
+   LP + phase; controller glyph set closer to the Thor.
 2. Custom home background: retry CustomBackground.Init once BGManager exists.
 3. Android equivalents for the 4 failing PC types if anything depends on them (billing UI, storage IO).
 
