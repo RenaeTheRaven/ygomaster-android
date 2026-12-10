@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.18)
+project(ygomaster_android CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(TP ${CMAKE_SOURCE_DIR}/../third_party)
+set(SH ${TP}/shadowhook-2.0.1/aar/prefab/modules/shadowhook)
+
+add_library(shadowhook SHARED IMPORTED)
+set_target_properties(shadowhook PROPERTIES IMPORTED_LOCATION ${SH}/libs/android.arm64-v8a/libshadowhook.so)
+
+add_library(ygomaster SHARED src/loader.cpp)
+target_include_directories(ygomaster PRIVATE ${SH}/include)
+target_link_libraries(ygomaster shadowhook log dl)
+target_compile_options(ygomaster PRIVATE -fvisibility=hidden -O2)
+target_link_options(ygomaster PRIVATE -static-libstdc++ -Wl,--gc-sections)
+
+add_library(ygomaster_zygisk SHARED src/zygisk_entry.cpp)
+target_include_directories(ygomaster_zygisk PRIVATE ${TP}/zygisk)
+target_link_libraries(ygomaster_zygisk log dl)
+target_compile_options(ygomaster_zygisk PRIVATE -fvisibility=hidden -fno-exceptions -fno-rtti -O2)
+target_link_options(ygomaster_zygisk PRIVATE -static-libstdc++ -Wl,--gc-sections)

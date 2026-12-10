@@ -55,3 +55,32 @@ created for Android ... different hooks and a different hooking library").
 ## Toolchain
 - NDK 27.2 at ~/Android/Sdk/ndk. No .NET on the PC yet: needs a .NET SDK (for retargeting the
   client) + the Mono android-arm64 runtime pack (libmonosgen-2.0.so + BCL) to embed in the loader.
+
+## Milestone 1 (2026-12-09): runtime proven inside the real game
+- Zygisk enabled on the Thor (Magisk 31.1), module `ygomaster` installed (build-module.sh -> out/ygomaster-module.zip).
+- Chain verified in jp.konami.masterduel 2.9.0: Zygisk preloads libs by fd (pre-specialize) ->
+  ShadowHook 2.0.1 hooks il2cpp_init -> Mono (.NET 10.0.16 android-arm64, coop suspend) starts on a
+  helper thread attached to il2cpp -> YgoMasterAndroid.Bootstrap.Start -> C# calls libil2cpp
+  (93 assemblies listed: Assembly-CSharp, YgomSystem.*, YgomGame.*) and resolves libduel.so.
+- Gotchas solved:
+  * ShadowHook init dlopens libshadowhook_nothing.so by name and needs a FRESH load ->
+    shipped in module system/lib64 (Magisk overlay), not preloaded.
+  * Mono steals SIGPWR/SIGXCPU (il2cpp Boehm GC suspend signals) even in coop mode ->
+    saved before init and restored after (verified handlers back in libil2cpp.so).
+  * Managed NativeLibrary resolver aborted in coop mode (STATE_BLOCKING/DO_BLOCKING) ->
+    native PINVOKE_OVERRIDE runtime property maps GameAssembly / duel.dll / YgoMasterLoader.dll
+    to handles from the linker's __loader_dlopen with a caller inside libil2cpp (game namespace).
+  * Mono marshal-ilgen component must be preloaded (string P/Invoke crashed without it).
+  * Unity won't reach il2cpp_init while the Thor screen is asleep: wake it before tests.
+  * libduel.so card data is not loaded at il2cpp_init time; don't call into it that early.
+- Dev loop: native/build + managed/out -> tools/deploy-dev.sh (no reboot needed for libygomaster.so
+  or managed files; zygisk stub / module layout changes need module reinstall + reboot).
+
+## Next
+1. Port YgoMasterClient to net10.0 (Android define): drop GameLauncher, shim kernel32/user32
+   (module base via /proc/self/maps, console -> logcat), file dialogs -> fixed folders, clipboard,
+   MessageBox -> log, Bitmap -> Unity ImageConversion. Bootstrap.Start -> Program.DllMain.
+2. Server: build YgoMasterServer for net10 and run on the PC first (ServerUrl -> PC LAN IP), then
+   in-process on the Thor.
+3. Full game data download on the Thor (user, via the tutorial) before real play.
+4. Layer YgoMaster-TCG data (it targets YgoMaster 1.60) onto upstream v1.81.

@@ -1,1 +1,11 @@
 apk-*/
+out/
+native/build/
+managed/out/
+managed/*/bin/
+managed/*/obj/
+test/monohost/out/
+test/monohost/*/bin/
+test/monohost/*/obj/
+third_party/mono-android-arm64-*/
+third_party/shadowhook-*/

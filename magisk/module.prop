@@ -1,0 +1,6 @@
+id=ygomaster
+name=YgoMaster for Master Duel (Android)
+version=0.0.1
+versionCode=1
+author=Renae the Raven
+description=Loads YgoMaster (offline Master Duel) into jp.konami.masterduel via Zygisk. Managed files: /sdcard/Android/data/jp.konami.masterduel/files/YgoMaster
