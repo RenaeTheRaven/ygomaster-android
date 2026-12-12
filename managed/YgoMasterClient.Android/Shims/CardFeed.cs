@@ -18,7 +18,9 @@ namespace YgoMasterClient
     static unsafe class CardFeed
     {
         delegate IntPtr Del_GetDesc(IntPtr thisPtr, int cardId, bool replaceAlnum, IntPtr method);
+        delegate void Del_ShowCardInfo(IntPtr thisPtr, int position, IntPtr method);
         static Hook<Del_GetDesc> hookGetDesc, hookGetDescNoPend, hookGetDescNoPendInfo;
+        static Hook<Del_ShowCardInfo> hookShowCardInfo;
 
         static bool initDone, initOk;
         static IL2Field fInstance;
@@ -76,8 +78,9 @@ namespace YgoMasterClient
             hookGetDesc = new Hook<Del_GetDesc>(GetDesc, M(content, "GetDesc", 2));
             hookGetDescNoPend = new Hook<Del_GetDesc>(GetDescNoPend, M(content, "GetDescWithoutPendulum", 2));
             hookGetDescNoPendInfo = new Hook<Del_GetDesc>(GetDescNoPendInfo, mGetDescNoPend);
-
             initOk = true;
+            IL2Class duelCardInfo = Assembler.GetAssembly("Assembly-CSharp").GetClass("CardInfo", "YgomGame.Duel");
+            hookShowCardInfo = new Hook<Del_ShowCardInfo>(ShowCardInfo, M(duelCardInfo, "Show", 1));
             Console.WriteLine("[CardFeed] on");
         }
 
@@ -105,6 +108,15 @@ namespace YgoMasterClient
         {
             Note(cardId);
             return hookGetDescNoPendInfo.Original(thisPtr, cardId, replaceAlnum, method);
+        }
+
+        static void ShowCardInfo(IntPtr thisPtr, int position, IntPtr method)
+        {
+            // Populate the card first so its description lookup still feeds the companion.
+            hookShowCardInfo.Original(thisPtr, position, method);
+            if (!Companion.Active || !DuelFeed.Active) return;
+            IntPtr panel = UnityEngine.Component.GetGameObject(thisPtr);
+            if (panel != IntPtr.Zero) UnityEngine.GameObject.SetActive(panel, false);
         }
 
         public static void Tick()

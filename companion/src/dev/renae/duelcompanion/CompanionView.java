@@ -102,7 +102,6 @@ class CompanionView extends FrameLayout {
         meta = text(ctx, 12, DIM, false);
         info.addView(meta);
         stats = text(ctx, 13, GOLD, true);
-        stats.setSingleLine(true);
         stats.setPadding(0, 0, 0, px(4));
         info.addView(stats);
         pendulum = text(ctx, 12, TEXT, false);
@@ -277,7 +276,7 @@ class CompanionView extends FrameLayout {
         } else {
             meta.setText("[" + c.optString("typeText") + c.optString("kindText") + "]   " + c.optString("attrText"));
             stats.setVisibility(VISIBLE);
-            stats.setText(levelText(c) + "  ·  ATK " + num(c.optInt("atk"))
+            stats.setText(levelText(c) + "\nATK " + num(c.optInt("atk"))
                     + (isLink(c) ? "" : "  ·  DEF " + num(c.optInt("def"))));
         }
         String pend = c.optString("pendDesc");
@@ -565,8 +564,14 @@ class CompanionView extends FrameLayout {
 
     static String levelText(JSONObject c) {
         if (isLink(c)) return "LINK-" + c.optInt("link");
-        if (isXyz(c.optInt("frame"))) return "Rank " + c.optInt("rank");
-        return "Level " + c.optInt("level");
+        boolean xyz = isXyz(c.optInt("frame"));
+        int count = c.optInt(xyz ? "rank" : "level");
+        StringBuilder text = new StringBuilder(xyz ? "Rank " : "Level ").append(count);
+        if (count > 0) {
+            text.append(' ');
+            for (int i = 0; i < Math.min(count, 13); i++) text.append('★');
+        }
+        return text.toString();
     }
 
     static String num(int v) {

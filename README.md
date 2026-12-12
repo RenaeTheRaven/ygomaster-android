@@ -44,9 +44,16 @@ not yet confirmed.
   companion's card and duel information.
 - An Android deck browser supports choosing a local deck file or folder in Duel Starter.
 
-This is an experimental port. It requires a rooted device with Magisk and Zygisk enabled, plus
-an installed, compatible arm64 build of Master Duel. Game updates can change the native code
-and may require port updates.
+This is an experimental port for Master Duel 2.9.0 on ARM64 Android. Game updates can
+change the native code and may require port updates.
+
+## Installers
+
+- [Rooted Magisk installer](docs/install-rooted.md). Install a legitimate copy of Master
+  Duel 2.9.0 and complete the full in-game data download before installing the module.
+- [Rootless installer kit](docs/install-rootless.md). Supply your own 2.9.0 APK splits and
+  downloaded asset archive. The kit builds a separately named app locally, then installs
+  it over USB. The app can import the archive from the Android file picker.
 
 ## Build and project notes
 
@@ -54,6 +61,31 @@ and may require port updates.
 the Android Mono runtime pack, .NET 10, ShadowHook, and the YgoMaster-TCG data checkout for the
 campaign. See [PLAN.md](PLAN.md) for the tested setup, implementation details, known limitations
 and development workflow.
+
+After building the native and managed components, run `./build-module.sh` followed by
+`python3 tools/build-installers.py` to produce both installer ZIPs under `out/installers`.
+The rootless kit also needs the previously built port bootstrap and native runtime
+from the local `out/rootless/apks` seed. The packager extracts only the mod components
+from that seed. It excludes the game APKs, downloaded cache, and campaign artwork.
+
+### Side-by-side rootless test
+
+`tools/build-rootless-test.py --build-tools /path/to/android/build-tools/VERSION`
+repackages the local APKs in `out/rootless/apks` as the separate, debug-signed
+`dev.renae.masterduel` app. Install all three APKs from `out/rootless-side-by-side`
+in one `adb install-multiple` command. This is a local test build.
+
+On a fresh install, put an uncompressed TAR of the **contents** of
+`files/cache/0000` from your own working Master Duel 2.9.0 installation in
+Downloads or another location accessible to Android's file picker. Tap
+**Import asset cache** at startup, select the archive, and reopen the test app
+when the import finishes. This requires no root or USB debugging on the
+receiving device.
+
+For USB setup, `sh tools/import-rootless-cache.sh DEVICE_SERIAL CACHE.tar`
+is also available. It uses Android's `run-as` for the debug build. Obtaining
+the archive from a stock installation still requires access to that
+installation's private cache.
 
 No Master Duel APK, game binaries, or game data are included in this repository. Install the
 official game separately. The project is unofficial and is not affiliated with or endorsed by

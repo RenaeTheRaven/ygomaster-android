@@ -51,6 +51,7 @@ namespace YgoMasterClient
         // while the CPU "thinks" it plays moves out on the engine and the queries return that simulated state
         static volatile bool cpuThinking;
         static bool active;
+        internal static bool Active => active;
         static int me;
         static Dictionary<int, Loc> prev = new Dictionary<int, Loc>();
         static int[] prevLp = new int[2];
