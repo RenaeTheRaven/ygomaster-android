@@ -23,6 +23,24 @@ NOTICES = {
 }
 
 
+def write_binary(archive, name, data):
+    # Compiler paths can include the build machine account name. Keep offsets intact
+    # for ELF and PE files while removing the home directory prefix.
+    home = Path.home().as_posix()
+    if home.count("/") >= 2:
+        replacement = "/build".ljust(len(home), "_")
+        for encoding in ("utf-8", "utf-16le"):
+            data = data.replace(home.encode(encoding), replacement.encode(encoding))
+    archive.writestr(name, data)
+
+
+def write_payload(archive, path, name):
+    if name.endswith((".so", ".dll")):
+        write_binary(archive, name, path.read_bytes())
+    else:
+        archive.write(path, name)
+
+
 def managed_payload():
     base = OUT / "YgoMaster"
     direct = ("YgoMasterAndroid.dll", "YgoMasterClient.dll", "YgoMaster.dll", "companion.dex")
@@ -45,12 +63,12 @@ def main():
         module = OUT / "module"
         for path in sorted(module.rglob("*")):
             if path.is_file():
-                archive.write(path, path.relative_to(module).as_posix())
+                write_payload(archive, path, path.relative_to(module).as_posix())
         archive.write(ROOT / "docs/install-rooted.md", "README.md")
         for name, path in NOTICES.items():
             archive.write(path, "notices/" + name)
         for path, name in payload:
-            archive.write(path, "managed-payload/" + name)
+            write_payload(archive, path, "managed-payload/" + name)
 
     kit = RELEASE / "rootless-kit"
     runtime = kit / "runtime"
@@ -67,7 +85,7 @@ def main():
     archive_path = runtime / "assets/ygomaster-payload.zip"
     with ZipFile(archive_path, "w", ZIP_DEFLATED) as archive:
         for path, name in payload:
-            archive.write(path, name)
+            write_payload(archive, path, name)
     (runtime / "assets/ygomaster-payload.size").write_text(
         str(sum(path.stat().st_size for path, _ in payload)) + "\n")
     with archive_path.open("rb") as stream:
@@ -87,7 +105,7 @@ def main():
         for directory in (kit / "tools", kit / "rootless", runtime):
             files.extend(path for path in directory.rglob("*") if path.is_file())
         for path in sorted(files):
-            archive.write(path, path.relative_to(kit).as_posix())
+            write_payload(archive, path, path.relative_to(kit).as_posix())
         for name, path in NOTICES.items():
             archive.write(path, "notices/" + name)
     print(rooted)
