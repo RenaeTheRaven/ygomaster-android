@@ -30,6 +30,9 @@ single-screen device it stays idle and skips its card and duel polling.
 The port is built and tested on the AYN Thor with Master Duel 2.9.0. The Thor-specific work
 includes D-pad navigation for the game's menus, controller button badges that match the Thor's
 physical A/B/X/Y layout, and the second-screen companion.
+The D-pad works with both directional key events and joystick hat axes. Hat support
+loads through companion.dex even on a single screen. Keep the companion enabled
+if your controller sends hat events.
 
 Other rooted arm64 Android handhelds may work if they run a compatible Master Duel build and
 support Magisk/Zygisk. Devices with one screen can use the game and handheld controls without
@@ -49,8 +52,8 @@ change the native code and may require port updates.
 
 ## Installers
 
-Version 0.2.1 fixes startup without an internet connection for the local server.
-[Download the rooted or rootless installer](https://github.com/RenaeTheRaven/ygomaster-android/releases/tag/v0.2.1).
+Version 0.2.2 adds joystick hat support for D-pad navigation and includes the offline startup fix.
+[Download the rooted or rootless installer](https://github.com/RenaeTheRaven/ygomaster-android/releases/tag/v0.2.2).
 
 - [Rooted Magisk installer](docs/install-rooted.md). Install a legitimate copy of Master
   Duel 2.9.0 and complete the full in-game data download before installing the module.

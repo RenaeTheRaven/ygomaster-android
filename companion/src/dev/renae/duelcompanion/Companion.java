@@ -43,6 +43,7 @@ public final class Companion {
         activity = a;
         main = new Handler(Looper.getMainLooper());
         main.post(() -> {
+            Dpad.install(a.getWindow());
             DisplayManager dm = a.getSystemService(DisplayManager.class);
             dm.registerDisplayListener(new DisplayManager.DisplayListener() {
                 @Override
