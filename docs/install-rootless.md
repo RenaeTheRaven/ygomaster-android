@@ -39,3 +39,15 @@ are authorized to use.
 These steps may temporarily use space for both the archive and its extracted
 contents. The mod package contains no game media. Custom artwork from a local
 campaign setup must be supplied separately if you want to use it.
+
+## Updating and playing offline
+
+Keep the signing key from the previous build. If the installer created
+out/rootless-debug.keystore, copy it into the new kit at the same relative
+path or set YGOMASTER_KEYSTORE to its absolute path. Run the install command
+again with the original splits. It updates the separate app in place.
+If Android reports a signature mismatch, locate the original signing key.
+Uninstalling the app can erase its local data.
+
+Once the matching game cache is installed, open the separate app with Wi-Fi
+off. The default localhost configuration starts the server on your device.

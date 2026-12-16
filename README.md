@@ -49,6 +49,9 @@ change the native code and may require port updates.
 
 ## Installers
 
+Version 0.2.1 fixes startup without an internet connection for the local server.
+[Download the rooted or rootless installer](https://github.com/RenaeTheRaven/ygomaster-android/releases/tag/v0.2.1).
+
 - [Rooted Magisk installer](docs/install-rooted.md). Install a legitimate copy of Master
   Duel 2.9.0 and complete the full in-game data download before installing the module.
 - [Rootless installer kit](docs/install-rootless.md). Supply your own 2.9.0 APK splits and

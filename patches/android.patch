@@ -418,7 +418,7 @@ diff --git a/YgoMasterClient/Program.cs b/YgoMasterClient/Program.cs
 index 9560baf..0567aca 100644
 --- a/YgoMasterClient/Program.cs
 +++ b/YgoMasterClient/Program.cs
-@@ -378,7 +378,20 @@ namespace YgoMasterClient
+@@ -378,7 +378,23 @@ namespace YgoMasterClient
                  // Uncomment the following for easier logging of solo content
                  foreach (Type type in nativeTypes)
                  {
@@ -437,6 +437,9 @@ index 9560baf..0567aca 100644
                      System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(type.TypeHandle);
 +#endif
                  }
++#if ANDROID
++                OfflineNetwork.Init();
++#endif
                  PInvoke.WL_EnableAllHooks(true);
  
 @@ -418,8 +431,15 @@ namespace YgoMasterClient
